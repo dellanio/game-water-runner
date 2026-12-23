@@ -1,11 +1,15 @@
 import { DoubleSide, FrontSide, MeshStandardNodeMaterial, PhysicalLightingModel, type Texture } from 'three/webgpu';
-import { BRDF_Lambert, Fn, abs, attribute, cameraViewMatrix, cos, diffuseColor, dot, exp, float, fract, fwidth, interleavedGradientNoise, luminance, max, mix, normalFlat, normalView, normalWorldGeometry, normalize, positionGeometry, positionLocal, positionViewDirection, positionWorld, pow, saturate, screenCoordinate, sin, smoothstep, specularColor, specularColorBlended, specularF90, sqrt, texture, transformNormalToView, uniform, uv, varying, vec2, vec3, vec4, vertexColor, vertexStage } from './tsl.ts';
+import { BRDF_Lambert, Fn, abs, attribute, cameraViewMatrix, cos, diffuseColor, dot, exp, float, fract, fwidth, int, interleavedGradientNoise, luminance, max, mix, normalFlat, normalMap, normalView, normalWorldGeometry, normalize, positionGeometry, positionLocal, positionViewDirection, positionWorld, pow, saturate, screenCoordinate, sin, smoothstep, specularColor, specularColorBlended, specularF90, sqrt, texture, transformNormalToView, uniform, uv, varying, vec2, vec3, vec4, vertexColor, vertexStage } from './tsl.ts';
 import { RIVERS, riverHeight } from '../world/river.ts';
 import { blend, ground, scan, variation, type ScanId, type Surface } from './surface.ts';
 import type { PhaseId } from '../sim/phases.ts';
 import { F, SCROLL_PERIOD, trackPosition, type N } from './frame.ts';
 
-export interface Textures { waterA: Texture; masks: Texture; albedo: Texture; relief: Texture }
+export interface Textures { waterA: Texture; masks: Texture; /** Tileable foam field and splash flipbook, see tools/assets/splash.mjs. */ foam: Texture; splash: Texture; albedo: Texture; relief: Texture; scanned: Maps }
+/** Colour (with cavities) and normal.xy + roughness of a photo-scanned model, on its own texture layout. */
+export interface Maps { color: Texture; relief: Texture }
+/** Layer order of escaneado_*.ktx2, with the grade that brings each scan into the river's light. */
+export const SCANNED = { pedra0: { layer: 0, tint: [1.5, 1.3, 1.1] }, pedra1: { layer: 1, tint: [1.6, 1.35, 1.15] }, tora: { layer: 2, tint: [1.7, 1.5, 1.3] } } as const;
 const tile = (n: number): number => n / SCROLL_PERIOD;
 
 /** Animated caustics: two scrolling layers, min-combined, focused by depth. */
@@ -27,6 +31,20 @@ export function propMaterial(t: Textures, { scan: id = 'rock', top, cover = 0.5,
   m.colorNode = vec4(base, 1); m.normalNode = transformNormalToView(normalize(mix(n, normal, stone.mul(mix(1, 0.75, wet))))); if (matte) dull(m); m.roughnessNode = matte ? float(1) : mix(mix(rm.x, rough, stone), 0.13, wet.mul(0.9)).clamp(0.05, 1); m.metalnessNode = rm.y;
   m.emissiveNode = base.mul(caustics(masks, p, max(p.y.negate(), 0))).mul(F.sunColor as N).mul(saturate((F.sunDir as N).y)).mul(0.16).add(vec3(1, 0.55, 0.13).mul(rm.y).mul(sin((F.time as N).mul(3)).mul(0.08).add(0.3)));
   return m;
+}
+
+/** Photogrammetry: the photo carries the detail, so the shader only grades it, wets the waterline and, on canyon walls, adds what the river leaves behind. */
+export function scannedMaterial(t: Textures, maps: Maps, { layer, tint = [1, 1, 1], wall = false }: { layer?: number; tint?: readonly number[]; wall?: boolean } = {}): MeshStandardNodeMaterial {
+  const m = new MeshStandardNodeMaterial(); m.name = wall ? 'Paredao' : 'Escaneado'; m.userData.scrolls = true; const masks = texture(t.masks) as N, p = trackPosition, pick = (x: Texture): N => { const n = texture(x, uv()) as N; return layer === undefined ? n : n.depth(int(layer)); };
+  const photo = pick(maps.color).rgb, d = pick(maps.relief).rgb.toVar(), xy = d.xy.mul(2).sub(1), blot = masks.sample(vec2(p.x.add(p.z.mul(0.6)), p.y.add(p.z.mul(0.25))).mul(tile(59))).g; let color: N = mix(vec3(luminance(photo)), photo, wall ? 1.25 : 1.1).max(0).mul(vec3(tint[0], tint[1], tint[2])), rough: N = d.z;
+  if (wall) {
+    // broad iron-red and ochre beds, desert varnish running down from the ledges, and the pale band left by the reservoir
+    const along = p.z.add(p.x.mul(0.35)), bed = masks.sample(vec2(along.mul(tile(5)), p.y.mul(0.021).add(blot.mul(0.03)))).g, run = masks.sample(vec2(along.mul(tile(83)), p.y.mul(0.0055))).g, high = smoothstep(4, 16, p.y);
+    color = color.mul(mix(vec3(0.86, 0.78, 0.74), vec3(1.2, 1.02, 0.86), smoothstep(0.34, 0.62, bed))).mul(mix(1, 0.52, smoothstep(0.56, 0.72, run).mul(high))); color = mix(color, vec3(luminance(color)).mul(vec3(1.75, 1.6, 1.4)).add(0.02), smoothstep(2.6, 0.9, p.y.add(blot.mul(1.2))).mul(0.62));
+  }
+  const wet = smoothstep(0.55, 0.05, p.y.add(blot.mul(0.35)).add(sin(p.x.mul(2).add((F.time as N).mul(1.3))).mul(0.03))), base = color.mul(blot.mul(0.4).add(0.8)).mul(mix(1, 0.4, wet)).toVar();
+  m.colorNode = vec4(base, 1); m.normalNode = normalMap(vec3(xy, sqrt(saturate(float(1).sub(dot(xy, xy))))).mul(0.5).add(0.5), vec2(wall ? 1.25 : 1.1)); m.roughnessNode = mix(rough.max(0.55), 0.14, wet.mul(0.9)); m.metalnessNode = float(0);
+  m.emissiveNode = base.mul(caustics(masks, p, max(p.y.negate(), 0))).mul(F.sunColor as N).mul(saturate((F.sunDir as N).y)).mul(0.16); return m;
 }
 
 /** River bed, banks and the rolling land behind them, splatted from scans by height and moisture. */

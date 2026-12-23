@@ -1,7 +1,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { Document, NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions'; import { meshopt } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer'; import { encodeToKTX2 } from 'ktx2-encoder'; import sharp from 'sharp';
-import { hex } from './assets/sdf.mjs'; import * as M from './assets/models.mjs'; import * as R from './assets/runner.mjs'; import * as P from './assets/flora.mjs'; import * as A from './assets/fauna.mjs'; import * as T from './assets/textures.mjs'; import { fetchScans, surfaces } from './assets/scans.mjs';
+import { hex } from './assets/sdf.mjs'; import * as M from './assets/models.mjs'; import * as R from './assets/runner.mjs'; import * as P from './assets/flora.mjs'; import * as A from './assets/fauna.mjs'; import * as T from './assets/textures.mjs'; import { fetchScans, surfaces } from './assets/scans.mjs'; import * as H from './assets/photoscan.mjs'; import * as W from './assets/splash.mjs';
 const out = path.join(path.dirname(fileURLToPath(import.meta.url)), '../public/assets'); fs.mkdirSync(out, { recursive: true });
 await MeshoptEncoder.ready; await MeshoptSimplifier.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
@@ -13,10 +13,16 @@ function simplify(m, tris, err = 0.02) {
   const pick = (a, s) => { const o = new Float32Array(keep.length * s); keep.forEach((v, i) => o.set(a.subarray(v * s, v * s + s), i * s)); return o; };
   return { ...m, pos: pick(m.pos, 3), nor: pick(m.nor, 3), col: pick(m.col, 3), uv: pick(m.uv, 2), idx: I, weights: m.weights && keep.map((v) => m.weights[v]), err: e };
 }
+/** Same for photogrammetry: keeps the texture layout and the shape of the open rim. */
+function thin(s, tris, err) {
+  const n = s.pos.length / 3, attr = new Float32Array(n * 5); for (let i = 0; i < n; i++) { attr.set(s.nor.subarray(i * 3, i * 3 + 3), i * 5); attr.set(s.uv.subarray(i * 2, i * 2 + 2), i * 5 + 3); }
+  const [idx, e] = MeshoptSimplifier.simplifyWithAttributes(s.idx, s.pos, 3, attr, 5, [0.3, 0.3, 0.3, 1.5, 1.5], null, Math.min(tris * 3, s.idx.length), err, []), map = new Int32Array(n).fill(-1), keep = [], I = idx.map((v) => (map[v] < 0 && ((map[v] = keep.length), keep.push(v)), map[v]));
+  const pick = (a, k) => { const o = new Float32Array(keep.length * k); keep.forEach((v, i) => o.set(a.subarray(v * k, v * k + k), i * k)); return o; }; return { pos: pick(s.pos, 3), nor: pick(s.nor, 3), uv: pick(s.uv, 2), idx: I, err: e };
+}
 async function glb(file, entries) {
   const doc = new Document(), buf = doc.createBuffer(), scene = doc.createScene(), mat = doc.createMaterial('m').setRoughnessFactor(1).setMetallicFactor(0);
   for (const { name, m, rig } of entries) {
-    const acc = (a, t) => doc.createAccessor().setType(t).setArray(a).setBuffer(buf), prim = doc.createPrimitive().setMaterial(mat).setIndices(acc(m.idx, 'SCALAR')).setAttribute('POSITION', acc(m.pos, 'VEC3')).setAttribute('NORMAL', acc(m.nor, 'VEC3')).setAttribute('COLOR_0', acc(m.col, 'VEC3')).setAttribute('TEXCOORD_0', acc(m.uv, 'VEC2'));
+    const acc = (a, t) => doc.createAccessor().setType(t).setArray(a).setBuffer(buf), prim = doc.createPrimitive().setMaterial(mat).setIndices(acc(m.idx, 'SCALAR')).setAttribute('POSITION', acc(m.pos, 'VEC3')).setAttribute('NORMAL', acc(m.nor, 'VEC3')).setAttribute('TEXCOORD_0', acc(m.uv, 'VEC2')); if (m.col) prim.setAttribute('COLOR_0', acc(m.col, 'VEC3'));
     const node = doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(prim)); scene.addChild(node);
     if (rig) {
       const names = Object.keys(rig), J = new Uint8Array(m.weights.length * 4), W = new Float32Array(m.weights.length * 4);
@@ -30,6 +36,10 @@ async function glb(file, entries) {
   }
   await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium' })); await io.write(path.join(out, file), doc); console.log('->', file, fs.statSync(path.join(out, file)).size);
 }
+const half = (s, n) => { const h = n / 2, o = new Uint8Array(h * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < h; x++) for (let c = 0; c < 4; c++) o[(y * h + x) * 4 + c] = (s[(y * 2 * n + x * 2) * 4 + c] + s[(y * 2 * n + x * 2 + 1) * 4 + c] + s[((y * 2 + 1) * n + x * 2) * 4 + c] + s[((y * 2 + 1) * n + x * 2 + 1) * 4 + c]) / 4; return o; };
+async function pack(name, slices, o, n) { // KTX2 arrays: the encoder's public API has no array mode, so drive it directly
+  const dist = new URL('../node_modules/ktx2-encoder/dist/', import.meta.url), mod = await (await import(new URL('node/NodeBasisEncoder.js', dist).href)).nodeEncoder.init(), { applyInputOptions } = await import(new URL('applyInputOptions.js', dist).href);
+  const e = new mod.BasisEncoder(); applyInputOptions({ generateMipmap: true, ...o }, e); if (slices.length > 1) e.setTexType(1); slices.forEach((s, i) => e.setSliceSourceImage(i, s, n, n, 0)); const buf = new Uint8Array(n * n * 4 * slices.length * 2), len = e.encode(buf); e.delete(); if (!len) throw new Error('encode ' + name); fs.writeFileSync(path.join(out, name + '.ktx2'), buf.slice(0, len)); console.log(name, len); }
 const only = process.argv[2], want = (k) => !only || only === k;
 const lod = (name, m, t, e = [0.01, 0.05, 0.2]) => t.map((n, i) => ({ name: `${name}_${i}`, m: simplify(m, n, e[i]) })), plant = (name, f) => [0, 1, 2].flatMap((l) => Object.entries(f(l)).map(([part, m]) => ({ name: `${name}_${part}_${l}`, m }))), one = (name, m, n) => ({ name, m: simplify(m, n, 0.0025) });
 if (want('amazonia')) await glb('amazonia.glb', [
@@ -37,7 +47,7 @@ if (want('amazonia')) await glb('amazonia.glb', [
   ...plant('acai', (l) => P.acai(2, l)), ...plant('moita', (l) => P.understory(4, l)), ...plant('capim', (l) => P.tuft(5, l, [[0.62, 0.95, 0.5], [0.85, 1.1, 0.55]])), ...[0, 1, 2].map((l) => ({ name: `vitoria_${l}`, m: P.lily(l) })), ...lod('copa', P.canopy(1), [9000, 2400, 700]), ...lod('toco', P.snag(1), [6000, 1500, 320]),
   one('onca', A.onca(), 36000), one('sucuri', A.sucuri(), 26000), one('jacare', A.jacare(), 24000), one('boto', A.boto(), 5000), one('capivara', A.capivara(), 7000), one('bugio', A.bugio(), 7000), one('arara', A.arara(), 7000), one('tucano', A.tucano(), 7000), one('garca', A.garca(), 6500)].map((e) => (e.name === 'onca' ? { ...e, rig: M.cheetahBones } : e)));
 if (want('sertao')) await glb('sertao.glb', [
-  ...[1, 2, 3].flatMap((s, i) => lod(`paredao${i}`, P.wall(s), [16000, 4200, 1000], [0.004, 0.02, 0.08])), ...lod('pedra0', P.boulder(1, 1.05), [4500, 1100, 260]), ...lod('pedra1', P.boulder(4, 0.75), [4500, 1100, 260]), ...lod('lajedo', P.ledge(), [3500, 900, 220]), ...lod('barca', P.barca(), [12000, 3500, 700], [0.003, 0.02, 0.1]),
+  ...lod('lajedo', P.ledge(), [3500, 900, 220]), ...lod('barca', P.barca(), [12000, 3500, 700], [0.003, 0.02, 0.1]),
   ...lod('mandacaru', P.cactus(2, true), [8000, 2000, 420]), ...lod('xique', P.cactus(6, false), [6000, 1500, 320]), ...plant('juazeiro', (l) => P.broadleaf(11, 7.5, l, { cell: 4, size: 1.55, cards: 190, spread: 0.36, low: 0.42, tint: [[0.8, 0.95, 0.62], [1.05, 1.1, 0.7]], bark: hex(0x75604c), moss: hex(0x75604c) })), ...plant('caatinga', (l) => P.dryShrub(3, l)), ...plant('capimseco', (l) => P.tuft(9, l, [[1.15, 0.95, 0.6], [1.3, 1.1, 0.75]], 3, 0.8)),
   one('carcara', A.carcara(), 11000), one('calango', A.calango(), 6000), one('bode', A.bode(), 9000), one('jumento', A.jumento(), 10000), one('garca', A.garca(), 6500), one('asabranca', A.asabranca(), 6000), one('dourado', A.dourado(), 3500), one('tatu', A.tatu(), 5000)]);
 if (want('lago')) await glb('lago.glb', [
@@ -68,10 +78,23 @@ if (want('folhas')) { // leaf atlas: colour bleeds under the transparent texels 
   const png = await sharp(Buffer.from(d), { raw: { width: n, height: hh, channels: 4 } }).png().toBuffer(), k = await encodeToKTX2(new Uint8Array(png), { isUASTC: false, generateMipmap: true, isPerceptual: true, isSetKTX2SRGBTransferFunc: true, qualityLevel: 200, imageDecoder: async (b) => { const { data, info } = await sharp(b).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return { data: new Uint8Array(data), width: info.width, height: info.height }; } }); fs.writeFileSync(path.join(out, 'folhas.ktx2'), k); console.log('folhas', k.length);
 }
 
-if (want('scans')) { // photo-scanned surfaces as KTX2 arrays; the encoder's public API has no array mode, so drive it directly
-  const cache = path.join(out, '../../node_modules/.cache/scans'), n = 1024, { albedo, detail, mean } = await surfaces(await fetchScans(cache), n), dist = new URL('../node_modules/ktx2-encoder/dist/', import.meta.url), mod = await (await import(new URL('node/NodeBasisEncoder.js', dist).href)).nodeEncoder.init(), { applyInputOptions } = await import(new URL('applyInputOptions.js', dist).href);
-  const half = (s) => { const h = n / 2, o = new Uint8Array(h * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < h; x++) for (let c = 0; c < 4; c++) o[(y * h + x) * 4 + c] = (s[(y * 2 * n + x * 2) * 4 + c] + s[(y * 2 * n + x * 2 + 1) * 4 + c] + s[((y * 2 + 1) * n + x * 2) * 4 + c] + s[((y * 2 + 1) * n + x * 2 + 1) * 4 + c]) / 4; return o; };
-  const pack = (name, slices, o, n) => { const e = new mod.BasisEncoder(); applyInputOptions({ generateMipmap: true, ...o }, e); e.setTexType(1); slices.forEach((s, i) => e.setSliceSourceImage(i, s, n, n, 0)); const buf = new Uint8Array(n * n * 4 * slices.length * 2), len = e.encode(buf); e.delete(); if (!len) throw new Error('encode ' + name); fs.writeFileSync(path.join(out, name + '.ktx2'), buf.slice(0, len)); console.log(name, len); };
-  pack('superficie_cor', albedo, { isUASTC: false, isPerceptual: true, isSetKTX2SRGBTransferFunc: true, qualityLevel: 190 }, n);
-  pack('superficie_rel', detail.map(half), { isUASTC: true, isPerceptual: false, isSetKTX2SRGBTransferFunc: false, needSupercompression: true, enableRDO: true, rdoQualityLevel: 2 }, n / 2); console.log('medias', JSON.stringify(mean));
+if (want('scans')) { // photo-scanned surfaces as KTX2 arrays
+  const cache = path.join(out, '../../node_modules/.cache/scans'), n = 1024, { albedo, detail, mean } = await surfaces(await fetchScans(cache), n);
+  await pack('superficie_cor', albedo, { isUASTC: false, isPerceptual: true, isSetKTX2SRGBTransferFunc: true, qualityLevel: 190 }, n);
+  await pack('superficie_rel', detail.map((d) => half(d, n)), { isUASTC: true, isPerceptual: false, isSetKTX2SRGBTransferFunc: false, needSupercompression: true, enableRDO: true, rdoQualityLevel: 2 }, n / 2); console.log('medias', JSON.stringify(mean));
+}
+if (want('canion')) { // one drone scan of a jointed 20 m cliff, straightened, plus its mirror image: every canyon module is one of the two
+  const cache = path.join(out, '../../node_modules/.cache/scans'), raw = await H.photoscan(cache, 'namaqualand_cliff_02', '4k'), K = 0.22, bend = (x) => Math.max(0, Math.abs(x) - 8) ** 2 * 0.12;
+  const up = (sx) => H.warp(raw, (x, y, z) => [sx * (x - 0.4), y, z + K * y - bend(x - 0.4)], ([a, b, c]) => [sx * a, b - K * c, c], sx < 0);
+  await glb('canion.glb', [1, -1].flatMap((sx, i) => [26000, 6000, 1100].map((n, l) => ({ name: `penhasco${i}_${l}`, m: thin(up(sx), n, [0.004, 0.015, 0.06][l]) }))));
+  const m = await H.maps(raw, 3072, 2048); console.log('media', m.mean); await pack('canion_cor', [m.colour], { isUASTC: false, isPerceptual: true, isSetKTX2SRGBTransferFunc: true, qualityLevel: 170 }, 3072); await pack('canion_rel', [m.relief], { isUASTC: true, isPerceptual: false, isSetKTX2SRGBTransferFunc: false, needSupercompression: true, enableRDO: true, rdoQualityLevel: 2.5 }, 2048);
+}
+if (want('escaneado')) { // boulders and a dead trunk shared by the rivers; layer order is SCANNED in src/render/materials.ts
+  const cache = path.join(out, '../../node_modules/.cache/scans'), ids = ['namaqualand_boulder_03', 'namaqualand_boulder_04', 'dead_tree_trunk_02'], s = await Promise.all(ids.map((k) => H.photoscan(cache, k, '2k'))), m = []; for (const x of s) m.push(await H.maps(x, 1024, 512));
+  await glb('escaneado.glb', [['pedra0', s[0], [5000, 1200, 260]], ['pedra1', s[1], [5000, 1200, 260]], ['tora', s[2], [7000, 1800, 400]]].flatMap(([k, x, t]) => t.map((n, l) => ({ name: `${k}_${l}`, m: thin(x, n, [0.006, 0.03, 0.12][l]) }))));
+  console.log('medias', JSON.stringify(m.map((x) => x.mean))); await pack('escaneado_cor', m.map((x) => x.colour), { isUASTC: false, isPerceptual: true, isSetKTX2SRGBTransferFunc: true, qualityLevel: 190 }, 1024); await pack('escaneado_rel', m.map((x) => x.relief), { isUASTC: true, isPerceptual: false, isSetKTX2SRGBTransferFunc: false, needSupercompression: true, enableRDO: true, rdoQualityLevel: 2 }, 512);
+}
+if (want('agua')) { // splash flipbook (4 x 4 tiles, two takes of eight frames) and the foam field
+  const o = { isUASTC: true, isPerceptual: false, isSetKTX2SRGBTransferFunc: false, needSupercompression: true, enableRDO: true };
+  await pack('respingo', [W.flipbook(512, 4, 4, 2)], { ...o, rdoQualityLevel: 3 }, 2048); await pack('espuma', [W.foam(1024)], { ...o, rdoQualityLevel: 1.5 }, 1024);
 }

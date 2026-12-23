@@ -12,25 +12,39 @@ const grounded: N = smoothstep(1.6, 0.0, (F.runner as N).y);
 /** Water lit by the sun (forward-scattering) and by the sky IBL average. */
 const waterLight: N = (dir: N, thickness: N) => { const mu = dot(dir, F.sunDir as N), s = F.sunColor as N, k = F.skyColor as N; return s.mul(saturate((F.sunDir as N).y).mul(0.2).add(0.05)).add(k.mul(0.6)).add(s.mul(pow(saturate(mu), 8).mul(0.62).add(pow(saturate(mu), 2).mul(0.1))).mul(thickness.mul(0.75).oneMinus())); };
 
-/** One spray sheet per side: a curved fan peeling off the feet, shredded by noise at its rim. */
-function sheet(t: Textures, side: number, layer: number): Mesh[] {
-  const g = new PlaneGeometry(1, 1, 56, 26), m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide }); m.name = 'Spray sheet';
-  const masks = texture(t.masks) as N, u = uv().x, v = uv().y, T = F.time as N, k = wing, L = float(layer), fold = side > 0 ? (F.rival as N) : float(0);
-  const reach = mix(1.1, 5.6, k).mul(L.mul(-0.22).add(1)), height = mix(0.45, 3.9, k).mul(L.mul(0.28).add(0.8)).mul(mix(1, 0.3, fold)), back = mix(0.8, 3.1, k).add(L.mul(0.7));
-  const flap = sin(u.mul(9).sub(T.mul(17)).add(layer * 2)).mul(u).mul(0.16).add(sin(v.mul(7).add(u.mul(6)).sub(T.mul(23))).mul(u).mul(0.08));
-  const open = pow(u, 0.72), y = v.mul(height).mul(sin(open.mul(2.25).min(1.75))).mul(1.02).add(flap.mul(v)), x = float(0.12).add(open.mul(reach).mul(v.mul(0.5).add(0.55))).add(flap.mul(0.6));
-  m.positionNode = vec3((F.runner as N).x.add(x.mul(side)), y.add(0.015), u.mul(u).mul(back).add(v.mul(u).mul(0.7)).add(0.05));
-  const stream = vec2(u.mul(1.15).sub(T.mul(mix(1.1, 2.6, k))), v.mul(0.62).add(layer * 0.31 + side * 0.17)), n1 = masks.sample(stream).g, n2 = masks.sample(stream.mul(vec2(0.9, 5.2)).add(vec2(T.mul(-0.5), 0.4))).g, n3 = masks.sample(stream.mul(vec2(3.1, 9)).add(vec2(T.mul(-0.9), 0.1))).g;
-  const rim = u.mul(0.62).add(v.mul(v).mul(0.56)), body = n1.mul(0.5).add(n2.mul(0.45)).add(n3.mul(0.3)), edge = body.add(0.07).sub(rim), a = smoothstep(-0.05, 0.07, edge), lip = smoothstep(-0.03, 0.02, edge).mul(smoothstep(0.17, 0.04, edge)), streak = smoothstep(0.47, 0.64, n2.mul(0.55).add(n3.mul(0.45)));
-  // cheap self-shadowing: brighter where the sheet thins out towards the sun
-  const relief = saturate(n2.sub(masks.sample(stream.mul(vec2(0.9, 5.2)).add(vec2(T.mul(-0.5).add(0.012), 0.43))).g).mul(3.2).add(0.62));
-  const view = normalize(positionWorld.sub(cameraPosition)), thick = saturate(a.mul(0.7).add(v.oneMinus().mul(0.4)));
-  m.colorNode = Fn(() => { const body = (B.shallow as N).mul(1.6).add(vec3(0.1, 0.12, 0.12)), c = mix(body, vec3(0.92, 0.94, 0.95), saturate(streak.mul(0.75).add(lip).add(smoothstep(0.3, 0, v).mul(0.5)))); return vec4(waterLight(view, thick).mul(c).mul(relief), 1); })();
-  m.opacityNode = softParticles({ opacity: a.mul(mix(0.12, 0.8, saturate(streak.mul(0.7).add(lip)))).mul(smoothstep(0, 0.05, u)).mul(smoothstep(0.02, 0.16, k)).mul(grounded).mul(smoothstep(1, 0.82, u)), distance: 0.35 } as N);
-  const mesh = new Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 20 + layer; mesh.layers.set(LAYER_BEAUTY); mesh.name = 'Asa';
-  // solid parts also write "no motion" to the pre-pass, otherwise TAA and motion blur smear them with the water behind
-  const pm = new MeshBasicNodeMaterial({ depthWrite: false, side: DoubleSide }); pm.name = 'Spray prepass'; pm.userData.still = true; pm.fog = false; pm.positionNode = m.positionNode; pm.normalNode = transformNormalToView(vec3(0, 1, 0)); pm.colorNode = vec4(0, 0, 0, 1); pm.maskNode = a.mul(smoothstep(0.02, 0.16, k)).mul(grounded).greaterThan(0.45);
-  const pre = new Mesh(g, pm); pre.frustumCulled = false; pre.renderOrder = 20; pre.layers.set(LAYER_PREPASS); pre.name = 'Asa prepass'; return [mesh, pre];
+const RUNNER = F.runner as N, sideways: N = RUNNER.x.sub((F.runnerPrev as N).x).div(max(F.dt as N, 0.001));
+/** Solid parts also write "no motion" to the pre-pass, otherwise TAA and motion blur smear them with the water behind. */
+function still(g: BufferGeometry, m: MeshBasicNodeMaterial, solid: N): Mesh { const pm = new MeshBasicNodeMaterial({ depthWrite: false, side: DoubleSide }); pm.name = 'Spray prepass'; pm.userData.still = true; pm.fog = false; pm.positionNode = m.positionNode; pm.normalNode = transformNormalToView(vec3(0, 1, 0)); pm.colorNode = vec4(0, 0, 0, 1); pm.maskNode = solid; const pre = new Mesh(g, pm); pre.frustumCulled = false; pre.renderOrder = 20; pre.layers.set(LAYER_PREPASS); pre.name = 'Asa prepass'; return pre; }
+
+/** The liquid sheet peeling off each foot. It tears the way real sheets do: holes open, the rims between them stay as threads, the threads snap. */
+function sheet(t: Textures, side: number): Mesh[] {
+  const g = new PlaneGeometry(1, 1, 40, 14), m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide }); m.name = 'Spray sheet';
+  const foam = texture(t.foam) as N, u = uv().x, v = uv().y, T = F.time as N, k = wing, fold = side > 0 ? (F.rival as N) : float(0);
+  const reach = mix(0.7, 3.5, k), height = mix(0.3, 1.75, k).mul(mix(1, 0.4, fold)), back = mix(0.6, 2.7, k), open = pow(u, 0.7);
+  const flap = sin(u.mul(9).sub(T.mul(17)).add(side)).mul(u).mul(0.09).add(sin(v.mul(7).add(u.mul(6)).sub(T.mul(23))).mul(u).mul(0.05));
+  // a ballistic arc: up from the foot, over, and down again further out
+  const arc = open.mul(open.oneMinus()).mul(2.2).add(open.mul(0.42)); m.positionNode = vec3(RUNNER.x.add(open.mul(reach).mul(v.mul(0.42).add(0.6)).add(0.1).add(flap.mul(0.5)).mul(side)).sub(sideways.mul(u).mul(0.12)), v.mul(height).mul(arc).add(flap.mul(v)).add(0.01), u.mul(u).mul(back).add(v.mul(u).mul(0.5)).add(0.05));
+  const flow = vec2(u.mul(0.36).sub(T.mul(mix(0.5, 1.1, k))), v.mul(0.46).add(side * 0.17)), f1 = foam.sample(flow), f2 = foam.sample(flow.mul(vec2(1.7, 3.1)).add(vec2(T.mul(-0.3), 0.4))), web = max(f1.r.mul(0.62).add(f2.r.mul(0.42)), f2.r.mul(0.9));
+  const age = u.mul(0.74).add(v.mul(v).mul(0.4)), a = smoothstep(age.sub(0.04), age.add(0.1), web), rim = a.mul(smoothstep(age.add(0.34), age.add(0.06), web)), white = saturate(rim.mul(0.85).add(smoothstep(0.5, 0.75, f2.r).mul(0.5)).add(smoothstep(0.35, 0, v).mul(0.4)));
+  const view = normalize(positionWorld.sub(cameraPosition)), shown = smoothstep(0, 0.05, u).mul(smoothstep(1, 0.7, u)).mul(smoothstep(0.02, 0.16, F.factor as N)).mul(grounded);
+  m.colorNode = Fn(() => vec4(waterLight(view, a.mul(0.6)).mul(mix((B.shallow as N).mul(1.6).add(vec3(0.1, 0.12, 0.12)), vec3(0.92, 0.95, 0.96), white)).mul(f2.g.mul(0.7).add(0.55)), 1))(); m.opacityNode = softParticles({ opacity: a.mul(mix(0.1, 0.78, white)).mul(shown), distance: 0.25 } as N);
+  const mesh = new Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 21; mesh.layers.set(LAYER_BEAUTY); mesh.name = 'Asa'; return [mesh, still(g, m, a.mul(white).mul(shown).greaterThan(0.4))];
+}
+
+/** Bursts from the simulated flipbook, one after another like footfalls. Slot 0 is always the youngest, so they blend back to front without sorting.
+ *  They stay lower than the line from the camera to anything floating 30 m ahead: the wave never hides an obstacle. */
+const TILES = 4, FRAMES = 8;
+function bursts(t: Textures, count: number): Mesh[] {
+  const base = new PlaneGeometry(1, 1, 3, 3), g = new InstancedBufferGeometry(); g.index = base.index; for (const k of ['position', 'uv']) g.setAttribute(k, base.getAttribute(k)); g.instanceCount = count * 2;
+  const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide }); m.name = 'Splash bursts';
+  const id: N = float(instanceIndex), pairs = floor(id.div(2)), side = id.mod(2).greaterThan(0.5).select(1, -1), k = wing, life = mix(0.6, 0.5, k), clock = (F.time as N).div(life).mul(count).add(side.mul(0.25)), age: N = pairs.add(fract(clock)).div(count), seed = floor(clock).sub(pairs), rnd = (n: number): N => hash(seed.mul(side.mul(3).add(17)).add(n * 131 + 5000));
+  const fold = side.greaterThan(0).select(F.rival as N, 0), u = uv().x, v = uv().y, wide = mix(0.75, 4.3, k).mul(rnd(1).mul(0.5).add(0.72)), tall = mix(0.55, 2.35, k).mul(rnd(2).mul(0.45).add(0.68)).mul(mix(1, 0.45, fold)), back = mix(0.7, 3.1, k);
+  m.positionNode = vec3(RUNNER.x.sub(sideways.mul(age).mul(life).mul(0.8)).add(side.mul(u.mul(wide).add(0.02))), v.mul(tall).sub(0.03), age.mul(back).add(u.mul(u).mul(wide).mul(0.34)).add(v.mul(0.25)).add(0.04));
+  const f = varying(age.mul(FRAMES - 1)), take = varying(rnd(3).greaterThan(0.5).select(FRAMES, 0)), tex = texture(t.splash) as N, frame = (n: N): N => { const i = floor(n.add(take).add(0.5)), q = vec2(i.mod(TILES), floor(i.div(TILES))); return tex.sample(q.add(vec2(u, v.oneMinus()).clamp(0.004, 0.996)).div(TILES)); };
+  const shot = mix(frame(floor(f)), frame(floor(f).add(1).min(FRAMES - 1)), smoothstep(0, 1, fract(f))).toVar(), view = normalize(positionWorld.sub(cameraPosition)), near = smoothstep(0.9, 2.2, positionWorld.sub(cameraPosition).length());
+  const alive = varying(smoothstep(0, 0.06, age).mul(smoothstep(1, 0.72, age)).mul(smoothstep(0.03, 0.2, F.factor as N)).mul(grounded)), solid = shot.r.mul(mix(0.3, 1, shot.g));
+  m.colorNode = Fn(() => vec4(waterLight(view, shot.r.mul(0.55)).mul(mix((B.shallow as N).mul(1.7).add(vec3(0.08, 0.1, 0.1)), vec3(0.95, 0.97, 0.98), shot.g)).mul(shot.b.mul(1.15).add(0.2)), 1))(); m.opacityNode = softParticles({ opacity: max(solid.mul(mix(0.55, 0.86, shot.b)), shot.a.mul(0.5)).mul(alive).mul(near), distance: 0.18 } as N);
+  const mesh = new Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 22; mesh.layers.set(LAYER_BEAUTY); mesh.name = 'Respingo'; return [mesh, still(g, m, solid.mul(alive).greaterThan(0.45))];
 }
 
 /** Stateless GPU droplets: position is a closed-form function of index and time, so both backends run them without compute. */
@@ -39,10 +53,10 @@ function droplets(count: number): Mesh {
   const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: NormalBlending }); m.name = 'Droplets';
   const id: N = float(instanceIndex), k = F.factor as N, T = F.time as N, h = (n: number): N => hash(id.add(n * 7919));
   const life = mix(0.45, 1.05, wing).mul(h(1).mul(0.6).add(0.55)), clock = T.div(life).add(h(2)), age = fract(clock).mul(life), seed = floor(clock).mul(17.13), r = (n: number): N => hash(id.mul(1.37).add(seed).add(n * 131)), side = h(3).greaterThan(0.5).select(1, -1);
-  const isRim = h(4).lessThan(0.6), pw = r(1), vx = isRim.select(mix(1.4, 7.6, wing).mul(pw.mul(0.55).add(0.5)), mix(0.5, 3.4, wing).mul(r(2))), vy = mix(1.9, 8.6, wing).mul(r(3).mul(0.65).add(0.35)).mul(isRim.select(pw.mul(0.4).add(0.65), 0.6)), vz = mix(0.7, 6.5, k).mul(r(4).mul(0.9).add(0.35));
+  const isRim = h(4).lessThan(0.6), pw = r(1), vx = isRim.select(mix(1.4, 7.4, wing).mul(pw.mul(0.55).add(0.5)), mix(0.5, 3.4, wing).mul(r(2))), vy = mix(1.9, 6.6, wing).mul(r(3).mul(0.65).add(0.35)).mul(isRim.select(pw.mul(0.4).add(0.65), 0.6)), vz = mix(0.7, 6.5, k).mul(r(4).mul(0.9).add(0.35));
   const drag = float(1).sub(exp(age.mul(-1.5))).div(1.5), lag = (F.runner as N).x.sub((F.runnerPrev as N).x).div(max(F.dt as N, 0.001)).mul(age).mul(0.8);
   const wob = sin(age.mul(9).add(h(5).mul(20))).mul(0.07), c: N = vec3((F.runner as N).x.sub(lag).add(side.mul(vx.mul(drag).add(0.1))).add(wob), vy.mul(drag).sub(age.mul(age).mul(6.2)).add(0.04), vz.mul(age).add(0.05));
-  const size = mix(0.007, 0.028, r(6).pow(4)).mul(mix(0.85, 1.7, wing)).mul(smoothstep(0, 0.05, age)).mul(smoothstep(1, 0.6, age.div(life))), vel: N = vec3(side.mul(vx), vy.sub(age.mul(12.4)), vz);
+  const size = mix(0.005, 0.021, r(6).pow(5)).mul(mix(0.85, 1.6, wing)).mul(smoothstep(0, 0.05, age)).mul(smoothstep(1, 0.6, age.div(life))), vel: N = vec3(side.mul(vx), vy.sub(age.mul(12.4)), vz);
   const alive = smoothstep(0.05, 0.4, k).mul(1.02).greaterThan(h(8)).and(c.y.greaterThan(-0.02)).select(1, 0).mul(grounded.greaterThan(0.3).select(1, 0));
   m.vertexNode = Fn(() => {
     const vp = cameraViewMatrix.mul(vec4(c, 1)).toVar(), sv = cameraViewMatrix.mul(vec4(vel, 0)).xy, sp = max(sv.length(), 0.001), d = sv.div(sp), stretch = min(sp.mul(0.34), 3.4).add(1), q = positionLocal.xy;
@@ -71,5 +85,5 @@ function sonic(t: Textures): Mesh[] {
 }
 
 export function createSpray(t: Textures, particles: number): Group {
-  const g = new Group(); g.name = 'Spray'; for (const s of [-1, 1]) for (const l of [0, 1]) g.add(...sheet(t, s, l)); g.add(droplets(particles), ...sonic(t)); return g;
+  const g = new Group(); g.name = 'Spray'; for (const s of [-1, 1]) g.add(...sheet(t, s)); g.add(...bursts(t, particles > 4000 ? 7 : 5), droplets(particles), ...sonic(t)); return g;
 }
