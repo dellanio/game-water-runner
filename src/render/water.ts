@@ -22,7 +22,7 @@ function surface(t: Textures, p: N, lift: N): N {
     // foam thins out behind the runner: solid at the feet, then torn rafts, then lace. The pattern drifts with the slope so it never looks printed
     const drift = slope.mul(0.012), f1 = foam.sample(xz.mul(vec2(1, mix(1, 0.62, k))).mul(tile(262)).add(drift)), f2 = foam.sample(xz.yx.mul(tile(83)).sub(drift)), cut = float(1).sub(churn.mul(mix(0.95, 1.24, k))).add(float(0.5).sub(f2.a).mul(0.34));
     // threads of foam drawn up the glassy face of a turn
-    const thread = foam.sample(vec2(xz.y.mul(tile(1150)), w.wall.mul(0.16).sub(T.mul(0.35)))).r, cover = max(smoothstep(cut, cut.add(0.2), f1.r.mul(0.72).add(f2.r.mul(0.3))).mul(smoothstep(0.02, 0.16, churn)), smoothstep(0.52, 0.86, thread.add(w.wall.mul(0.12))).mul(w.wall).mul(0.5));
+    const thread = foam.sample(vec2(xz.y.mul(tile(1150)), w.wall.mul(0.16).sub(T.mul(0.35)))).r, cover = max(smoothstep(cut, cut.add(0.2), f1.r.mul(0.72).add(f2.r.mul(0.3))).mul(smoothstep(0.02, 0.16, churn)), smoothstep(0.52, 0.86, thread.add(w.wall.mul(0.12))).mul(w.wall).mul(0.32));
     // ring ripples from each footfall while still walking
     const r = vec2(w.dx, positionWorld.z).length(), air = smoothstep(1.2, 0.2, (F.runner as N).y), ring = (r.mul(16).sub(T.mul(11)) as N).sin().mul(exp(r.mul(-1.8))).mul(smoothstep(0.3, 0.05, k)).mul(air); slope.addAssign(vec2(w.dx, positionWorld.z).div(max(r, 0.05)).mul(ring).mul(0.22));
     // supersonic shock flattens a disc of water that races outwards
@@ -60,7 +60,7 @@ export function createWater(t: Textures, sky: Atmosphere, mirror: Reflection, oc
     };
     const j = interleavedGradientNoise(screenCoordinate.xy.add((F.time as N).mul(60).mod(64).floor().mul(5.588))), j2 = interleavedGradientNoise(screenCoordinate.yx.add((F.time as N).mul(60).mod(61).floor().mul(3.77)));
     const refl = min(look(j.sub(0.5).mul(2), j2.sub(0.5).mul(2)).add(look(j2.sub(0.5).mul(2), j.sub(0.5).mul(-2))).mul(0.5), mix(12, 2.2, saturate(s.w.mul(1.6)))), nv = max(dot(N3, V), 0.001), rough = spread.mul(2.6);
-    const fres = float(0.02).add(pow(nv.oneMinus(), exp(rough.mul(-2.69)).mul(5)).mul(0.98).div(pow(rough, 1.5).mul(22.7).add(1))).min(0.96);
+    const fres = float(0.02).add(pow(nv.oneMinus(), exp(rough.mul(-2.69)).mul(5)).mul(0.98).div(pow(rough, 1.5).mul(22.7).add(1))).min(0.96).mul(wall.min(1).mul(-0.45).add(1));
     // --- foam: a thin broken line at the shore, a collar around obstacles, the wake
     const shore = gap.mul(rayScale), ft = foamMap.sample(p.xz.mul(tile(262)).add(N3.xz.mul(0.03)).add((F.time as N).mul(0.004))).toVar(), fn = ft.r, line = smoothstep(0.16, 0.0, shore).mul(smoothstep(0.62, 0.86, fn.add(smoothstep(0.06, 0, shore).mul(0.3)))).mul(smoothstep(70, 15, dist)).mul(0.4);
     // whatever stands in the way breaks the current: a bright collar keeps dark obstacles readable on dark water

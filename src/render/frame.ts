@@ -37,7 +37,7 @@ export const LOOKS: Record<PhaseId, Look> = {
   // mountain lake at dawn: green-black water, warm mist
   laguna: { shallow: [0.058, 0.108, 0.098], deep: [0.012, 0.036, 0.03], absorb: [-0.85, -0.42, -0.52], crest: [0.028, 0.07, 0.078], zenith: [1, 1, 1], bounce: [0.16, 0.18, 0.17], sunBounce: [0.05, 0.05, 0.035], clouds: 0.62, fog: [1 / 15000, 1 / 4200], haze: [1.02, 1, 0.98], mist: [1, 2.6], sun: [9, 4, 38], ev: 0 },
   // tannin water, humid air, light broken by the canopy
-  amazonia: { shallow: [0.092, 0.074, 0.034], deep: [0.018, 0.018, 0.01], absorb: [-0.85, -1, -1.6], crest: [0.12, 0.07, 0.02], zenith: [0.98, 1.02, 1], bounce: [0.07, 0.1, 0.05], sunBounce: [0.02, 0.028, 0.012], clouds: 0.7, fog: [1 / 4600, 1 / 1500], haze: [0.98, 1.02, 0.97], mist: [0.85, 4], sun: [19, 6, 24], ev: 0 },
+  amazonia: { shallow: [0.092, 0.074, 0.034], deep: [0.018, 0.018, 0.01], absorb: [-0.85, -1, -1.6], crest: [0.2, 0.095, 0.018], zenith: [0.98, 1.02, 1], bounce: [0.07, 0.1, 0.05], sunBounce: [0.02, 0.028, 0.012], clouds: 0.7, fog: [1 / 4600, 1 / 1500], haze: [0.98, 1.02, 0.97], mist: [0.85, 4], sun: [19, 6, 24], ev: 0 },
   // emerald reservoir at the foot of red walls, dry air
   'sao-francisco': { shallow: [0.05, 0.16, 0.11], deep: [0.006, 0.05, 0.043], absorb: [-1, -0.3, -0.36], crest: [0.03, 0.12, 0.07], zenith: [0.98, 1, 1.04], bounce: [0.22, 0.15, 0.1], sunBounce: [0.09, 0.05, 0.028], clouds: 0.45, fog: [1 / 7500, 1 / 3600], haze: [1.05, 0.99, 0.94], mist: [0.4, 2.2], sun: [24, 7, 26], ev: 0 },
 };
