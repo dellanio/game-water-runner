@@ -1,5 +1,5 @@
 import { FloatType, HalfFloatType, Layers, NodeMaterial, PerspectiveCamera, QuadMesh, RenderPipeline, RenderTarget, Vector2, Vector3, type Scene, type WebGPURenderer } from 'three/webgpu';
-import { Fn, If, Loop, agxToneMapping, atan, builtinAOContext, builtinShadowContext, convertToTexture, exp, float, floor, fract, hash, interleavedGradientNoise, isBackgroundDepth, log2, luminance, max, min, mix, mrt, normalView, packNormalToRGB, pass, pow, rand, sRGBTransferOETF, sample, saturate, screenCoordinate, screenUV, smoothstep, texture, texture3D, uniform, unpackRGBToNormal, uv, vec2, vec3, vec4 } from './tsl.ts';
+import { cameraFar, cameraNear, perspectiveDepthToViewZ, Fn, If, Loop, agxToneMapping, atan, builtinAOContext, builtinShadowContext, convertToTexture, exp, float, floor, fract, hash, interleavedGradientNoise, isBackgroundDepth, log2, luminance, max, min, mix, mrt, normalView, packNormalToRGB, pass, pow, rand, sRGBTransferOETF, sample, saturate, screenCoordinate, screenUV, smoothstep, texture, texture3D, uniform, unpackRGBToNormal, uv, vec2, vec3, vec4 } from './tsl.ts';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { sss } from 'three/addons/tsl/display/SSSNode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
@@ -44,6 +44,7 @@ export class Pipeline {
   prepare(q: Quality): void {
     for (const d of this.disposables) d.dispose(); this.disposables = []; this.occlusion = null; this.exposure?.dispose(); this.exposure = null; this.first = true;
     const { scene, camera } = this;
+    const near = (d: N): N => smoothstep(140, 50, perspectiveDepthToViewZ(d, cameraNear, cameraFar).negate()); // screen-space occlusion is meaningless on sub-pixel detail far away
     const pre: N = (this.prePass = pass(scene, camera)); pre.name = 'Pre-passe'; pre.transparent = false; pre.setLayers(layers(0, LAYER_PREPASS)); pre.setMRT(mrt({ output: vec4(packNormalToRGB(normalView), 1), velocity: materialVelocity })); this.disposables.push(pre);
     pre.renderTarget.depthTexture.type = FloatType; const vel: N = pre.getTexture('velocity'); vel.type = HalfFloatType;
     const depth = pre.getTextureNode('depth'), normal = pre.getTextureNode();
@@ -51,11 +52,11 @@ export class Pipeline {
     let ctx: N = null;
     if (q.ao > 0) {
       const a: N = ao(depth, sample((p: N) => unpackRGBToNormal(normal.sample(p).rgb)) as N, camera); a.resolutionScale = q.ao; a.radius.value = 0.9; a.thickness.value = 1.2; a.samples.value = q.ao < 1 ? 10 : 16; a.useTemporalFiltering = q.taa; this.disposables.push(a);
-      this.occlusion = a.getTextureNode().sample(screenUV).r; ctx = builtinAOContext(this.occlusion);
+      this.occlusion = mix(1, a.getTextureNode().sample(screenUV).r, near(depth.sample(screenUV).r)); ctx = builtinAOContext(this.occlusion);
     }
     if (q.contact > 0) {
       const s: N = sss(depth, camera, this.sun); s.resolutionScale = q.contact; s.maxDistance.value = 0.45; s.thickness.value = 0.06; s.quality.value = q.contact < 1 ? 0.4 : 0.6; s.shadowIntensity.value = 0.85; s.useTemporalFiltering = q.taa; this.disposables.push(s);
-      const sv = s.getTextureNode().sample(screenUV).r; this.occlusion = this.occlusion ? this.occlusion.mul(mix(1, sv, 0.6)) : sv; ctx = builtinShadowContext(sv, this.sun, ctx);
+      const sv = mix(1, s.getTextureNode().sample(screenUV).r, near(depth.sample(screenUV).r)); this.occlusion = this.occlusion ? this.occlusion.mul(mix(1, sv, 0.6)) : sv; ctx = builtinShadowContext(sv, this.sun, ctx);
     }
     if (ctx) sc.contextNode = ctx;
   }
@@ -100,8 +101,8 @@ export class Pipeline {
     const composite: N = Fn(() => {
       const p = uv(), c0 = p.sub(0.5), rad = c0.mul(vec2(1.25, 1)).length().mul(2), hi = smoothstep(0.62, 1.05, k), ca = c0.mul(rad.mul(rad)).mul(hi).mul(0.0055);
       const hdr = vec3((tex as N).sample(p.add(ca)).r, (tex as N).sample(p).g, (tex as N).sample(p.sub(ca)).b).toVar();
-      if (glow) hdr.addAssign(glow.rgb); if (rays) hdr.addAssign((F.sunColor as N).mul(rays.r).mul(0.16));
-      const avg = pow(2, this.exposure!.current.sample(vec2(0.5)).level(0).r as N), exposure = float(0.36).div(max(avg, 0.02)).clamp(0.12, 3.2).mul(pow(2, this.ev as N));
+      if (glow) hdr.addAssign(glow.rgb); if (rays) hdr.addAssign((F.sunColor as N).mul(rays.r).mul(0.08));
+      const avg = pow(2, this.exposure!.current.sample(vec2(0.5)).level(0).r as N), exposure = float(0.37).div(max(avg, 0.02)).clamp(0.12, 3.2).mul(pow(2, this.ev as N));
       hdr.mulAssign(exposure); const ldr = sRGBTransferOETF(agxToneMapping(max(hdr, 0) as N, float(1)) as N).toVar();
       const graded: N = (lut3D(vec4(saturate(ldr as N), 1) as N, texture3D(this.lut) as N, 32, float(1) as N) as N).rgb.toVar();
       // radial speed lines: only outside the central lane so obstacles stay clear

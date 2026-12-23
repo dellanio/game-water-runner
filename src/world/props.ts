@@ -13,7 +13,7 @@ class Pool {
     this.lods = geos.map((g, i) => { const m = new InstancedMesh(g, material, cap); m.instanceMatrix.setUsage(DynamicDrawUsage); m.frustumCulled = false; m.castShadow = i < 2; m.receiveShadow = true; m.count = 0; return m; });
   }
   begin(): void { this.n.fill(0); }
-  add(m: Matrix4, distance: number, scale: number, bias: number): void { const s = distance / (this.radius * scale * bias), l = s < 9 ? 0 : s < 34 ? 1 : 2; if (this.n[l] < this.cap) this.lods[l].setMatrixAt(this.n[l]++, m); }
+  add(m: Matrix4, distance: number, scale: number, bias: number): void { const s = distance / (this.radius * scale * bias), l = s < 12 ? 0 : s < 40 ? 1 : 2; if (this.n[l] < this.cap) this.lods[l].setMatrixAt(this.n[l]++, m); }
   end(): void { this.lods.forEach((m, i) => { m.count = this.n[i]; m.visible = this.n[i] > 0; m.instanceMatrix.needsUpdate = true; }); }
 }
 
@@ -21,12 +21,12 @@ export class World {
   readonly group = new Group(); private pools = new Map<string, Pool>(); private near = new Map<number, Item[]>(); private far = new Map<number, Item[]>(); private horizon: Item[] = [];
   private m = new Matrix4(); private q = new Quaternion(); private p = new Vector3(); private s = new Vector3(); lodBias = 1; stats = { instances: 0, chunks: 0 };
   constructor(geos: Map<string, BufferGeometry[]>, t: Textures, private seed = 7) {
-    const mat = propMaterial(t), radius: Record<string, number> = { rock0: 0.8, rock1: 1, rock2: 0.7, reef: 1.8, mesa0: 3, mesa1: 4, mesa2: 2.6, arch: 4, portal: 2.4 };
-    for (const [k, g] of geos) { const pool = new Pool(g, mat, k.startsWith('rock') ? 220 : 60, radius[k]); this.pools.set(k, pool); this.group.add(...pool.lods); }
+    const mat = propMaterial(t), big = propMaterial(t, 9), arch = propMaterial(t, 2.5), radius: Record<string, number> = { rock0: 0.8, rock1: 1, rock2: 0.7, reef: 1.8, mesa0: 3, mesa1: 4, mesa2: 2.6, arch: 4, portal: 2.4 };
+    for (const [k, g] of geos) { const pool = new Pool(g, k.startsWith('mesa') ? big : k === 'arch' ? arch : mat, k.startsWith('rock') ? 220 : 60, radius[k]); this.pools.set(k, pool); this.group.add(...pool.lods); }
     const plane = new PlaneGeometry(2, 1, 150, 190), pos = plane.getAttribute('position') as BufferAttribute; // denser near the camera
     for (let i = 0; i < pos.count; i++) { const u = pos.getX(i), v = pos.getY(i) + 0.5; pos.setXYZ(i, Math.sign(u) * (Math.abs(u) * 40 + Math.abs(u) ** 3 * 860), 0, 24 - v * 90 - v ** 3 * 1900); }
     plane.computeVertexNormals(); const bed = new Mesh(plane, seabedMaterial(t)); bed.name = 'Fundo'; bed.receiveShadow = true; bed.frustumCulled = false; this.group.add(bed);
-    for (let i = 0; i < 26; i++) { const r = (n: number) => hash(seed, i, n, 77), side = i % 2 ? 1 : -1; this.horizon.push({ kind: `mesa${Math.floor(r(1) * 3)}`, at: (i / 26) * 9000, x: side * (650 + r(2) * 2600), y: -4, sx: 90 + r(3) * 110, sy: 70 + r(4) * 100, sz: 90 + r(5) * 100, yaw: r(6) * 6.28 }); }
+    for (let i = 0; i < 26; i++) { const r = (n: number) => hash(seed, i, n, 77), side = i % 2 ? 1 : -1; this.horizon.push({ kind: `mesa${Math.floor(r(1) * 3)}`, at: (i / 26) * 9000, x: side * (650 + r(2) * 2600), y: -4, sx: 90 + r(3) * 110, sy: 130 + r(4) * 170, sz: 90 + r(5) * 100, yaw: r(6) * 6.28 }); }
   }
 
   private nearChunk(c: number): Item[] {
@@ -40,7 +40,7 @@ export class World {
   }
   private farChunk(c: number): Item[] {
     const out: Item[] = [], r = (i: number, n: number) => hash(this.seed + 1, c, i, n);
-    for (let i = 0; i < 4; i++) { const side = i % 2 ? 1 : -1, s = 12 + r(i, 1) * 26; out.push({ kind: `mesa${Math.floor(r(i, 2) * 3)}`, at: (c + r(i, 3)) * FAR_CHUNK, x: side * (120 + s * 3 + r(i, 4) * 430), y: -s * 0.05, sx: s, sy: s * (0.8 + r(i, 5) * 0.7), sz: s, yaw: r(i, 6) * 6.28 }); }
+    for (let i = 0; i < 5; i++) { const side = i % 2 ? 1 : -1, s = 16 + r(i, 1) ** 1.5 * 46; out.push({ kind: `mesa${Math.floor(r(i, 2) * 3)}`, at: (c + r(i, 3)) * FAR_CHUNK, x: side * (70 + s * 3.4 + r(i, 4) * 430), y: -s * 0.05, sx: s, sy: s * (1.35 + r(i, 5) * 1.1), sz: s, yaw: r(i, 6) * 6.28 }); }
     if (c > 0 && r(9, 1) < 0.75) out.push({ kind: 'arch', at: (c + 0.35 + r(9, 2) * 0.4) * FAR_CHUNK, x: 0, y: -0.4, sx: 8.5, sy: 8, sz: 8.5, yaw: (r(9, 3) - 0.5) * 0.3 });
     return out;
   }

@@ -39,8 +39,8 @@ async function start(): Promise<void> {
 
   const color = new Color(); let time = 0, runnerX = 0, shock = 9, vapor = 0;
   const syncSun = (force = false) => {
-    // slow circle that never sets: elevation breathes between ~10 and ~52 degrees
-    const a = game.sun, el = (31 + 21 * Math.sin(a)) * (Math.PI / 180), az = -Math.PI / 2 + 0.55 + a * 1.0; F.sunDir.value.set(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
+    // slow circle that never sets: elevation breathes between ~10 and ~52 degrees; midday light comes from behind the runner, sunset from ahead
+    const a = game.sun, el = (31 + 21 * Math.sin(a)) * (Math.PI / 180), az = 0.35 + a; F.sunDir.value.set(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
     sunTransmittance(el, color); F.sunColor.value.copy(color).multiplyScalar(5.6); sun.light.color.copy(color); sun.light.intensity = 5.6; F.skyColor.value.setRGB(0.32, 0.56, 0.82).multiplyScalar(0.55 + 0.6 * Math.sin(el)); sun.update(F.sunDir.value); air.update(scene, force);
   };
   const buy = (i: number) => { const u = UPGRADES[i]; if (u && game.buy(u.id)) sound.buy(); };

@@ -115,8 +115,8 @@ export function jet() {
 
 // ---------- World ----------
 const ROSE = hex(0xe58f97), ROSE_D = hex(0xb5606e), SAND = hex(0xe9b27a), SAND_L = hex(0xf6d3a0), OCHRE = hex(0xc97b48), RUST = hex(0xa4553a), MOSS = hex(0x86b35a);
-const strata = (x, y, z, h, f) => { // painted sandstone: rose waterline, banded body, sunlit cap
-  const t = y / h, w = fbm(x * f * 0.35, y * f * 0.35, z * f * 0.35, 3) * 0.16, b = 0.5 + 0.5 * Math.sin((t + w) * 26), b2 = 0.5 + 0.5 * Math.sin((t + w * 1.5) * 61 + 2);
+const strata = (x, y, z, h, f) => { // painted sandstone: rose waterline, warm body, sunlit cap. Fine bands are drawn in the shader so LODs keep them
+  const t = y / h, w = fbm(x * f * 0.35, y * f * 0.35, z * f * 0.35, 3) * 0.16, b = 0.5 + 0.5 * Math.sin((t + w) * 7), b2 = 0.4;
   let c = mix3(mix3(OCHRE, SAND, b), RUST, b2 * 0.32); c = mix3(c, SAND_L, smooth(0.7, 1, t + w) * 0.7); return mix3(mix3(ROSE_D, ROSE, b), c, smooth(0.1, 0.36, t + w * 0.8));
 };
 export function rock(seed, h = 1) { // unit rock: ~1 wide, h tall, base sunk

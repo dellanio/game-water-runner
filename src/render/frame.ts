@@ -15,6 +15,7 @@ export const F = {
   speed: uniform(1.4), factor: uniform(0),
   sunDir: uniform(new Vector3(0.3, 0.6, -0.5).normalize()), sunColor: uniform(new Color(4, 3.7, 3.2)), skyColor: uniform(new Color(0.5, 0.7, 1)),
   runner: uniform(new Vector3()), runnerPrev: uniform(new Vector3()),
+  /** 1 while a rival runs on the right: that wing folds down so it never hides them. */ rival: uniform(0),
   shock: uniform(9), vapor: uniform(0), resolution: uniform(new Vector2(1, 1)),
   viewProj: uniform(new Matrix4()), prevViewProj: uniform(new Matrix4()),
 };
@@ -27,5 +28,5 @@ const currentClip: N = varying(F.viewProj.mul(vec4(positionWorld, 1)));
 const previousClip: N = varying(F.prevViewProj.mul(vec4(positionWorld.sub(vec3(0, 0, F.scrollDelta)), 1)));
 export const scrollVelocity: N = vec2(currentClip.xy.div(currentClip.w).sub(previousClip.xy.div(previousClip.w)));
 
-/** Velocity for the pre-pass: world objects opt in to scrollVelocity through userData. */
-export const materialVelocity: N = Fn((_: unknown, builder: N) => (builder.material.userData.scrolls ? scrollVelocity : velocity))();
+/** Velocity for the pre-pass: world objects opt in to scrollVelocity through userData; vertex-animated things glued to the runner are `still`. */
+export const materialVelocity: N = Fn((_: unknown, builder: N) => (builder.material.userData.scrolls ? scrollVelocity : builder.material.userData.still ? vec2(0) : velocity))();

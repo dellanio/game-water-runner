@@ -5,8 +5,8 @@ export function buildLut(size = 32): Data3DTexture {
   const d = new Uint8Array(size ** 3 * 4), s = (x: number) => Math.min(1, Math.max(0, x)); let o = 0;
   for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) {
     let c = [r, g, b].map((v) => v / (size - 1)); const l = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
-    const chroma = Math.max(...c) - Math.min(...c), sat = 1.3 - 0.22 * chroma; c = c.map((v) => l + (v - l) * sat);
-    c = c.map((v) => { const x = s(v), k = x * x * (3 - 2 * x); return x + (k - x) * 0.42; });
+    const chroma = Math.max(...c) - Math.min(...c), sat = 1.62 - 0.4 * chroma; c = c.map((v) => l + (v - l) * sat);
+    c = c.map((v) => { const x = s(v), k = x * x * (3 - 2 * x); return x + (k - x) * 0.62; });
     const sh = (1 - l) ** 3, hi = l ** 2; c[0] += -0.012 * sh + 0.02 * hi; c[1] += 0.004 * sh + 0.008 * hi; c[2] += 0.022 * sh - 0.014 * hi;
     for (const v of c) d[o++] = Math.round(s(v) * 255); d[o++] = 255;
   }

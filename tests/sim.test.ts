@@ -70,3 +70,11 @@ describe('jogo', () => {
   it('origem flutuante: a distância continua precisa a 10^12 m', () => { const g = new Game(); g.warp(300); g.total = 1e12; g.step(1 / 60); expect(g.total - 1e12).toBeCloseTo(5, 1); });
   it('salva, carrega e rejeita dados corrompidos', () => { const g = new Game(); g.drops = 55; g.levels.stride = 4; const h = new Game(); expect(h.load(JSON.parse(JSON.stringify(g.save())))).toBe(true); expect(h.levels.stride).toBe(4); expect(h.load({ v: 1, drops: NaN })).toBe(false); expect(h.load(null)).toBe(false); });
 });
+
+describe('assets', () => {
+  it('bakes node scale into quantized geometry without int16 overflow', async () => {
+    const { BufferAttribute, BufferGeometry, Matrix4 } = await import('three/webgpu'), { dequantize } = await import('../src/render/assets.ts');
+    const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Int16Array([32767, 0, -32767]), 3, true)); g.setAttribute('normal', new BufferAttribute(new Int8Array([0, 127, 0]), 3, true));
+    const p = dequantize(g).applyMatrix4(new Matrix4().makeScale(2.18, 2.18, 2.18)).getAttribute('position'); expect(p.getX(0)).toBeCloseTo(2.18, 3); expect(p.getZ(0)).toBeCloseTo(-2.18, 3);
+  });
+});

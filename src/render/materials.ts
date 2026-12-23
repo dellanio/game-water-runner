@@ -20,11 +20,13 @@ export const caustics: N = (masks: N, p: N, depth: N) => {
 };
 
 /** Sandstone and gold props: vertex paint + tiling PBR detail + wet band + underwater caustics. */
-export function propMaterial(t: Textures): MeshStandardNodeMaterial {
+export function propMaterial(t: Textures, band = 0.5): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial(); m.name = 'Prop'; m.userData.scrolls = true;
   const p = trackPosition, rock = texture(t.rock), masks = texture(t.masks) as N, rm = uv(), n = normalWorldGeometry, stone = rm.y.oneMinus();
   const cav = masks.sample(vec2(p.x.add(p.z), p.y).mul(tile(340))).r, wet = smoothstep(0.42, 0.04, p.y.add(sin(p.x.mul(2).add((F.time as N).mul(1.3))).mul(0.05))).mul(stone);
-  const base = (vertexColor() as N).rgb.mul(mix(1, cav.mul(0.85).add(0.62), stone)).mul(mix(1, 0.66, wet));
+  const warp = masks.sample(vec2(p.x.add(p.z.mul(0.7)), p.y.mul(2)).mul(tile(Math.max(1, Math.round(60 / band))))).g, phase = p.y.div(band).add(warp.mul(2.2)), b1 = smoothstep(-0.35, 0.5, sin(phase.mul(6.2832))), b2 = smoothstep(0.2, 0.9, sin(phase.mul(16.3)));
+  const layers = mix(vec3(0.72, 0.52, 0.47), vec3(1.12, 1.08, 1), b1).mul(mix(1, 0.86, b2)), upright = smoothstep(0.85, 0.5, n.y);
+  const base = (vertexColor() as N).rgb.mul(mix(vec3(1), layers, stone.mul(upright))).mul(mix(1, cav.mul(0.85).add(0.62), stone)).mul(mix(1, 0.66, wet));
   m.colorNode = vec4(base, 1);
   m.normalNode = transformNormalToView(mix(n, triplanar(rock, p, n, tile(300), 0.85), stone));
   m.roughnessNode = mix(rm.x.mul(mix(1, cav.mul(0.5).add(0.72), stone)), 0.16, wet).clamp(0.05, 1);
@@ -38,7 +40,7 @@ export function propMaterial(t: Textures): MeshStandardNodeMaterial {
 export const seabedHeight: N = Fn(([x, z, masks]: N[]) => {
   const a = masks.sample(vec2(x, z).mul(tile(9))).level(2).g, b = masks.sample(vec2(x, z).mul(tile(38))).level(1).g, d = abs(x);
   const shelf = smoothstep(9, 46, d.add(a.sub(0.5).mul(38))).mul(4.6).add(smoothstep(60, 400, d).mul(9));
-  return float(-0.55).sub(shelf).add(a.sub(0.5).mul(1.5)).add(b.sub(0.5).mul(0.55)).min(-0.26);
+  return float(-1.05).sub(shelf).add(a.sub(0.5).mul(1.5)).add(b.sub(0.5).mul(0.55)).min(-0.45);
 });
 export function seabedMaterial(t: Textures): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial(); m.name = 'Seabed'; m.userData.scrolls = true;
@@ -77,7 +79,7 @@ export function vehicleMaterial(): MeshStandardNodeMaterial {
 
 /** Scarf ribbon, animated in the vertex stage. uv.x runs along its length. */
 export function scarfMaterial(anchor: N): MeshStandardNodeMaterial {
-  const m = new MeshStandardNodeMaterial({ side: DoubleSide }); m.name = 'Scarf'; const a: N = attribute('along', 'float'), w: N = attribute('across', 'float'), t = F.time as N, k = F.factor as N;
+  const m = new MeshStandardNodeMaterial({ side: DoubleSide }); m.name = 'Scarf'; m.userData.still = true; const a: N = attribute('along', 'float'), w: N = attribute('across', 'float'), t = F.time as N, k = F.factor as N;
   const freq = k.mul(9).add(5), wave = sin(a.mul(7).sub(t.mul(freq))).mul(a).mul(mix(0.07, 0.13, k)), wave2 = sin(a.mul(4.3).sub(t.mul(freq.mul(0.8))).add(1.7)).mul(a).mul(mix(0.05, 0.16, k));
   const lift = mix(-0.75, 0.12, smoothstep(0.02, 0.45, k)), len = mix(0.75, 1.35, k);
   m.positionNode = anchor.add(vec3(wave2.add(w.mul(0.075).mul(a.mul(0.5).add(0.6))).sub((F.runner as N).x.sub((F.runnerPrev as N).x).mul(a).mul(3)), a.mul(len).mul(lift).add(wave).add(w.mul(sin(a.mul(5).sub(t.mul(freq)))).mul(0.03)), a.mul(len).mul(mix(0.35, 1, smoothstep(0.02, 0.4, k)))));

@@ -53,7 +53,9 @@ export class Atmosphere {
 
   /** Clear sky radiance with an art-directed saturation push. */
   sky(d: N): N {
-    const c = this.lutNode.sample(dirToUv(d)).level(0).rgb; return max(mix(vec3(luminance(c)), c, 1.22), 0).mul(vec3(0.96, 1.05, 1.08));
+    const c = this.lutNode.sample(dirToUv(d)).level(0).rgb; const low = exp(max(d.y, 0).mul(-7)), day = smoothstep(0.12, 0.42, (F.sunDir as N).y);
+    // art direction: a luminous turquoise horizon by day, the physical warm one near sunset
+    const l = luminance(c), clear = max(mix(vec3(l), c, 1.3), 0).mul(vec3(0.9, 1.06, 1.14)); return mix(clear, vec3(0.66, 1.02, 1.2).mul(l).mul(0.95), low.mul(day).mul(0.9));
   }
 
   /** Painted cumulus on the horizon plus thin high cloud. */
@@ -86,7 +88,7 @@ export class Atmosphere {
       const h = this.hdri.sample(vec2(atan(r.z, r.x).div(2 * PI).add(0.5), asin(r.y.clamp(-1, 1)).div(PI).add(0.5))).level(0).rgb;
       const tint = luminance(h).min(6).mul(mix(luminance(sky), 0.4, 0.3)).mul(mix(vec3(1), sky.div(max(luminance(sky), 0.01)), 0.6)).mul(1.4);
       const c = mix(this.clouds(d, sky), tint, this.hdriMix).toVar();
-      If(d.y.lessThan(0), () => { c.assign((F.sunColor as N).mul(saturate((F.sunDir as N).y)).mul(vec3(0.03, 0.115, 0.115)).add(this.sky(vec3(d.x, 0.12, d.z).normalize()).mul(vec3(0.12, 0.3, 0.3)))); });
+      If(d.y.lessThan(0), () => { c.assign((F.sunColor as N).mul(saturate((F.sunDir as N).y)).mul(vec3(0.06, 0.105, 0.1)).add(this.sky(vec3(d.x, 0.12, d.z).normalize()).mul(vec3(0.12, 0.3, 0.3)))); });
       return c;
     })();
   }
@@ -94,8 +96,8 @@ export class Atmosphere {
   /** Aerial perspective plus low haze over the water, coloured by the sky behind the object. */
   fogNode(): N {
     const v: N = positionWorld.sub(cameraPosition), dist = v.length(), d = v.div(dist), horizon = this.sky(normalize(vec3(d.x, max(d.y, 0.035), d.z)));
-    const haze = float(1).sub(exp(dist.mul(-1 / 5200))), low = float(1).sub(exp(dist.mul(-1 / 2400))).mul(exp(max(positionWorld.y as N, 0).div(-70))), toSun = pow(saturate(dot(d, F.sunDir as N)), 8);
-    return fog(horizon.add((F.sunColor as N).mul(toSun).mul(0.05)), saturate(haze.add(low.mul(0.45))).min(0.93));
+    const haze = float(1).sub(exp(dist.mul(-1 / 7000))), low = float(1).sub(exp(dist.mul(-1 / 3400))).mul(exp(max(positionWorld.y as N, 0).div(-70))), toSun = pow(saturate(dot(d, F.sunDir as N)), 8);
+    return fog(horizon.add((F.sunColor as N).mul(toSun).mul(0.05)), saturate(haze.add(low.mul(0.32))).min(0.93));
   }
 
   /** Re-bakes the LUT and the PMREM only when the sun moved enough to matter. */

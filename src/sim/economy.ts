@@ -2,7 +2,7 @@ export type UpgradeId = 'stride' | 'burst' | 'hydro' | 'resonance';
 export interface Upgrade { id: UpgradeId; name: string; desc: string; base: number; growth: number }
 
 export const UPGRADES: readonly Upgrade[] = [
-  { id: 'stride', name: 'Passada', desc: '+12% velocidade máxima', base: 3, growth: 1.26 },
+  { id: 'stride', name: 'Passada', desc: '+12% vel. máxima', base: 3, growth: 1.26 },
   { id: 'burst', name: 'Explosão', desc: '+15% aceleração', base: 25, growth: 1.35 },
   { id: 'hydro', name: 'Hidrodinâmica', desc: '+20% gotas', base: 40, growth: 1.6 },
   { id: 'resonance', name: 'Ressonância', desc: '+10% bônus de portais', base: 60, growth: 1.5 },
