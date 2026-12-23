@@ -13,10 +13,10 @@ const SHOTS = {
 const args = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--disable-vulkan-surface', '--use-angle=swiftshader', '--ignore-gpu-blocklist'];
 const b = await pw.chromium.launch({ args }), page = await b.newPage({ viewport: { width: w, height: h } }), errs = []; page.setDefaultTimeout(240000);
 page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && errs.length < 40) errs.push(m.text().slice(0, 1500)); }); page.on('pageerror', (e) => errs.push('PAGE ' + (e.stack || e.message || String(e)) + JSON.stringify(e)));
-const t0 = Date.now(); await page.goto(`${url}?manual&q=${q}${webgl ? '&webgl' : ''}`); try { await page.waitForFunction(() => window.wr, null, { timeout: 200000 }); } catch { console.log('sem wr', errs.join('\n')); await b.close(); process.exit(1); }
-const backend = await page.evaluate(() => wr.backend); console.log(backend, 'boot', Date.now() - t0, 'ms'); const report = {};
+const boot = async () => { await page.goto(`${url}?manual&q=${q}${webgl ? '&webgl' : ''}`); try { await page.waitForFunction(() => window.wr, null, { timeout: 200000 }); } catch { console.log('sem wr', errs.join('\n')); await b.close(); process.exit(1); } return page.evaluate(() => wr.backend); };
+let backend = ''; const report = {};
 for (const [name, s] of Object.entries(SHOTS)) {
-  if (only.length && !only.includes(name)) continue; const t = Date.now();
+  if (only.length && !only.includes(name)) continue; const t = Date.now(); backend = await boot(); // fresh page: no state leaks between shots
   const r = await page.evaluate(async ({ s, settle }) => {
     const g = wr.game; g.warp(s.v); g.levels.stride += 1; g.speed = s.v; g.sun = s.sun; g.stun = 1e9; g.combo = 4; g.drops = 1234; g.lane = 0; const hold = () => { g.speed = s.v; g.boost = 0; };
     const st = g.step.bind(g); if (!wr.patched) { wr.patched = true; wr.st = st; } g.step = (dt) => { hold(); wr.st(dt); hold(); g.drain(); }; wr.sim(s.sim); if (s.row) { let r; while (!(r = g.track.rows.find((x) => x.kind === s.row && x.at > g.position + 20))) wr.sim(30); g.position = r.at - 17; g.lane = 0; wr.sim(1); } wr.chase.trauma = 0; wr.chase.override = s.cam ?? null; g.stun = 0; if (s.rival) wr.rivals.show(...s.rival); wr.sim(1); wr.syncSun(true); g.stun = 0;

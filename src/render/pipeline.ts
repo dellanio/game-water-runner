@@ -1,5 +1,5 @@
 import { FloatType, HalfFloatType, Layers, NodeMaterial, PerspectiveCamera, QuadMesh, RenderPipeline, RenderTarget, Vector2, Vector3, type Scene, type WebGPURenderer } from 'three/webgpu';
-import { cameraFar, cameraNear, perspectiveDepthToViewZ, Fn, If, Loop, agxToneMapping, atan, builtinAOContext, builtinShadowContext, convertToTexture, exp, float, floor, fract, hash, interleavedGradientNoise, isBackgroundDepth, log2, luminance, max, min, mix, mrt, normalView, packNormalToRGB, pass, pow, rand, sRGBTransferOETF, sample, saturate, screenCoordinate, screenUV, smoothstep, texture, texture3D, uniform, unpackRGBToNormal, uv, vec2, vec3, vec4 } from './tsl.ts';
+import { positionView, Fn, If, Loop, agxToneMapping, atan, builtinAOContext, builtinShadowContext, convertToTexture, exp, float, floor, fract, hash, interleavedGradientNoise, isBackgroundDepth, log2, luminance, max, min, mix, mrt, normalView, packNormalToRGB, pass, pow, rand, sRGBTransferOETF, sample, saturate, screenCoordinate, screenUV, smoothstep, texture, texture3D, uniform, unpackRGBToNormal, uv, vec2, vec3, vec4 } from './tsl.ts';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { sss } from 'three/addons/tsl/display/SSSNode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
@@ -44,7 +44,7 @@ export class Pipeline {
   prepare(q: Quality): void {
     for (const d of this.disposables) d.dispose(); this.disposables = []; this.occlusion = null; this.exposure?.dispose(); this.exposure = null; this.first = true;
     const { scene, camera } = this;
-    const near = (d: N): N => smoothstep(140, 50, perspectiveDepthToViewZ(d, cameraNear, cameraFar).negate()); // screen-space occlusion is meaningless on sub-pixel detail far away
+    const near = smoothstep(140, 50, positionView.z.negate()); // screen-space occlusion is meaningless on sub-pixel detail far away. Uses positionView, not the depth texture: the water already sits at the 16-texture limit of WebGPU
     const pre: N = (this.prePass = pass(scene, camera)); pre.name = 'Pre-passe'; pre.transparent = false; pre.setLayers(layers(0, LAYER_PREPASS)); pre.setMRT(mrt({ output: vec4(packNormalToRGB(normalView), 1), velocity: materialVelocity })); this.disposables.push(pre);
     pre.renderTarget.depthTexture.type = FloatType; const vel: N = pre.getTexture('velocity'); vel.type = HalfFloatType;
     const depth = pre.getTextureNode('depth'), normal = pre.getTextureNode();
@@ -52,11 +52,11 @@ export class Pipeline {
     let ctx: N = null;
     if (q.ao > 0) {
       const a: N = ao(depth, sample((p: N) => unpackRGBToNormal(normal.sample(p).rgb)) as N, camera); a.resolutionScale = q.ao; a.radius.value = 0.9; a.thickness.value = 1.2; a.samples.value = q.ao < 1 ? 10 : 16; a.useTemporalFiltering = q.taa; this.disposables.push(a);
-      this.occlusion = mix(1, a.getTextureNode().sample(screenUV).r, near(depth.sample(screenUV).r)); ctx = builtinAOContext(this.occlusion);
+      this.occlusion = mix(1, a.getTextureNode().sample(screenUV).r, near); ctx = builtinAOContext(this.occlusion);
     }
     if (q.contact > 0) {
       const s: N = sss(depth, camera, this.sun); s.resolutionScale = q.contact; s.maxDistance.value = 0.45; s.thickness.value = 0.06; s.quality.value = q.contact < 1 ? 0.4 : 0.6; s.shadowIntensity.value = 0.85; s.useTemporalFiltering = q.taa; this.disposables.push(s);
-      const sv = mix(1, s.getTextureNode().sample(screenUV).r, near(depth.sample(screenUV).r)); this.occlusion = this.occlusion ? this.occlusion.mul(mix(1, sv, 0.6)) : sv; ctx = builtinShadowContext(sv, this.sun, ctx);
+      const sv = mix(1, s.getTextureNode().sample(screenUV).r, near); this.occlusion = this.occlusion ? this.occlusion.mul(mix(1, sv, 0.6)) : sv; ctx = builtinShadowContext(sv, this.sun, ctx);
     }
     if (ctx) sc.contextNode = ctx;
   }
