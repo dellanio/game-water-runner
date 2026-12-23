@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>WaterRunner</title><meta name="theme-color" content="#1f2927"><link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M3 22c6-1 9-5 11-13 2 8 6 12 15 13-9 3-19 3-26 0z' fill='%23d9a24a'/></svg>">
+  <link rel="stylesheet" href="/src/ui/style.css">
+</head>
+<body>
+  <canvas id="view" aria-label="WaterRunner"></canvas>
+  <main id="hud">
+    <section id="tl"><span class="label">distância</span><b id="distance">0 m</b><nav id="phases" aria-label="Fases"></nav></section>
+    <section id="tr"><span class="label">próximo marco</span><b id="next-name"></b><span id="next-speed"></span><div class="bar"><div id="next-bar"></div></div></section>
+    <section id="mission"><span class="label">missão <i id="mission-count"></i></span><span id="mission-text"></span><div class="bar"><div id="mission-bar"></div></div></section>
+    <div id="toast" role="status"></div>
+    <p id="hint" role="status"></p>
+    <section id="left"><div id="wallet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c4 6 7 9 7 13a7 7 0 0 1-14 0c0-4 3-7 7-13z"/></svg><b id="drops">0</b><span id="rate"></span><span id="echoes"></span></div><div id="upgrades"></div><button id="prestige" type="button" hidden>Eco Sônico <b id="prestige-gain"></b><span>recomeça mais forte</span></button></section>
+    <section id="gauge"><span id="pop"></span><div id="powers"></div><span id="combo"></span><div><b id="speed">0</b><span>km/h</span></div></section>
+    <section id="menu"><label>Qualidade <select id="quality"><option value="low">Baixa</option><option value="medium">Média</option><option value="high">Alta</option><option value="ultra">Ultra</option></select></label><button id="mute" type="button" aria-pressed="false">Som ligado</button></section>
+    <p id="help"><kbd>←</kbd> <kbd>→</kbd> segure para surfar <kbd>espaço</kbd> pular <kbd>↓</kbd> deslizar <kbd>1</kbd>–<kbd>4</kbd> melhorar <kbd>P</kbd> desempenho</p>
+    <pre id="debug" hidden></pre>
+  </main>
+  <div id="curtain" aria-hidden="true"><b id="curtain-name"></b></div>
+  <div id="load"><h1>WaterRunner</h1><div class="bar"><div id="load-bar"></div></div><p id="load-text">Enchendo a laguna</p></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

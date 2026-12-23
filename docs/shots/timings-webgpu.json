@@ -1,0 +1,139 @@
+{
+ "backend": "WebGPU (SwiftShader, sem GPU)",
+ "quality": "high",
+ "note": "uma captura por vez, 4 nucleos",
+ "report": {
+  "run": {
+   "size": [
+    1280,
+    720
+   ],
+   "ms": {
+    "Cena HDR": 3205.317,
+    "Reflexo": 776.104,
+    "Pre-passe": 769.817,
+    "Sombras (CSM)": 244.033,
+    "Render Pipeline": 136.6,
+    "TRAA": 130.418,
+    "MotionBlur / RTT": 101.591,
+    "Nevoa / RTT": 88.17,
+    "AO": 87.431,
+    "Bloom": 72.495,
+    "SSS": 11.068,
+    "Auto exposicao": 0.178
+   },
+   "kmh": 34,
+   "inst": 1527
+  },
+  "cheetah": {
+   "size": [
+    1280,
+    720
+   ],
+   "ms": {
+    "Cena HDR": 3141.243,
+    "Pre-passe": 803.63,
+    "Reflexo": 778.549,
+    "Sombras (CSM)": 219.659,
+    "Render Pipeline": 128.46,
+    "MotionBlur / RTT": 122.021,
+    "TRAA": 119.714,
+    "AO": 87.049,
+    "Nevoa / RTT": 81.283,
+    "Bloom": 69.163,
+    "SSS": 11.766,
+    "Auto exposicao": 0.184
+   },
+   "kmh": 108,
+   "inst": 1734
+  },
+  "amazonia": {
+   "size": [
+    1280,
+    720
+   ],
+   "ms": {
+    "Cena HDR": 5761.04,
+    "Reflexo": 1458.437,
+    "Pre-passe": 976.76,
+    "Sombras (CSM)": 304.871,
+    "TRAA": 138.147,
+    "Render Pipeline": 128.512,
+    "MotionBlur / RTT": 127.634,
+    "AO": 89.295,
+    "Nevoa / RTT": 84.376,
+    "Bloom": 70.577,
+    "SSS": 12.292,
+    "Auto exposicao": 0.172
+   },
+   "kmh": 64,
+   "inst": 1348
+  },
+  "canion": {
+   "size": [
+    1280,
+    720
+   ],
+   "ms": {
+    "Cena HDR": 2855.328,
+    "Reflexo": 701.571,
+    "Pre-passe": 551.177,
+    "Sombras (CSM)": 433.111,
+    "TRAA": 129.729,
+    "Render Pipeline": 124.139,
+    "MotionBlur / RTT": 120.43,
+    "Nevoa / RTT": 82.098,
+    "AO": 79.857,
+    "Bloom": 67.193,
+    "SSS": 11.919,
+    "Auto exposicao": 0.136
+   },
+   "kmh": 64,
+   "inst": 1073
+  }
+ },
+ "canion_antes_depois": {
+  "antes (348b68b)": {
+   "Cena HDR": 2494.2,
+   "Pre-passe": 537.1,
+   "Reflexo": 506.3,
+   "Sombras (CSM)": 279.1,
+   "TRAA": 125.9,
+   "MotionBlur / RTT": 104.6,
+   "Render Pipeline": 110.2,
+   "Nevoa / RTT": 89.6,
+   "AO": 80.0,
+   "Bloom": 72.3,
+   "SSS": 12.3,
+   "Auto exposicao": 0.2
+  },
+  "depois": {
+   "Cena HDR": 2848.2,
+   "Reflexo": 711.2,
+   "Pre-passe": 563.5,
+   "Sombras (CSM)": 442.5,
+   "TRAA": 116.8,
+   "MotionBlur / RTT": 111.5,
+   "Render Pipeline": 99.3,
+   "Nevoa / RTT": 80.6,
+   "AO": 78.9,
+   "Bloom": 65.2,
+   "SSS": 12.1,
+   "Auto exposicao": 0.1
+  }
+ },
+ "personagem_antes_depois": {
+  "antes": 5982,
+  "depois": 6011
+ },
+ "surfe_antes_depois": {
+  "run": {
+   "antes (51552fb)": 5261,
+   "depois": 5623
+  },
+  "canion": {
+   "antes (51552fb)": 5565,
+   "depois": 5157
+  }
+ }
+}
