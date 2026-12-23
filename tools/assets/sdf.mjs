@@ -66,10 +66,14 @@ export function cell(x, y, z) { // F1 distance and cell id
 }
 
 /** Naive surface nets. sdf(x,y,z) -> distance; shade(x,y,z,n) -> {color,rough,metal,weights?} */
-export function mesh({ min, max, res, sdf, shade }) {
+export function mesh({ min, max, res, sdf, shade, slack = 0 }) {
   const n = [0, 1, 2].map((i) => Math.ceil((max[i] - min[i]) / res) + 1), [nx, ny, nz] = n;
   const g = new Float32Array(nx * ny * nz), at = (i, j, k) => i + nx * (j + ny * k);
-  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) g[at(i, j, k)] = sdf(min[0] + i * res, min[1] + j * res, min[2] + k * res);
+  const B = 6, far = B * res * 0.87 * 1.7 + 0.01; // coarse pass: blocks far from the surface keep one value
+  for (let K = 0; K < nz; K += B) for (let J = 0; J < ny; J += B) for (let A = 0; A < nx; A += B) {
+    const h = (B - 1) / 2, d = sdf(min[0] + (A + h) * res, min[1] + (J + h) * res, min[2] + (K + h) * res), skip = Math.abs(d) > far + (Math.abs(d) > far * 4 ? 0 : slack);
+    for (let k = K; k < Math.min(nz, K + B); k++) for (let j = J; j < Math.min(ny, J + B); j++) for (let i = A; i < Math.min(nx, A + B); i++) g[at(i, j, k)] = skip ? d : sdf(min[0] + i * res, min[1] + j * res, min[2] + k * res);
+  }
   const vid = new Int32Array(g.length).fill(-1), P = [], I = [];
   for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
     let c = 0, sx = 0, sy = 0, sz = 0;
@@ -110,10 +114,22 @@ export function compose(parts, bones) {
     for (const p of parts) {
       if (p.cut) continue;
       const v = p.f(x, y, z), s = v - (p.priority ?? 0); if (s < best) { best = s; bp = p; }
-      if (bones) { const q = Math.exp(-Math.max(v, -0.01) / (p.falloff ?? 0.018)); w[p.bone] = Math.max(w[p.bone] ?? 0, q); }
+      if (bones) { const q = Math.exp(-Math.max(v, -0.01) / (p.falloff ?? 0.018)), m = p.weight?.(x, y, z) ?? { [p.bone]: 1 }; for (const b in m) if (m[b] > 0.001) w[b] = Math.max(w[b] ?? 0, q * m[b]); }
     }
     const c = bp.paint ? bp.paint(x, y, z, n, bp) : bp.color;
     return { color: c, rough: bp.rough ?? 0.7, metal: bp.metal ?? 0, weights: bones && Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([b, v]) => [bones.indexOf(b), v]) };
   };
   return { sdf, shade };
+}
+
+/** Smooth tapered tube through points [[x,y,z,r],...], Catmull-Rom subdivided. One distance function, no seams. */
+export function tube(pts, sub = 4) {
+  const P = (i) => pts[Math.max(0, Math.min(pts.length - 1, i))], q = []; for (let i = 0; i < pts.length - 1; i++) for (let s = 0; s < sub; s++) { const t = s / sub, a = P(i - 1), b = P(i), c = P(i + 1), d = P(i + 2); q.push([0, 1, 2, 3].map((k) => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t ** 3))); } q.push(P(pts.length));
+  const segs = q.slice(1).map((b, i) => cone(q[i], b, Math.max(q[i][3], 0.0008), Math.max(b[3], 0.0008))), lo = [0, 1, 2].map((k) => Math.min(...q.map((p) => p[k] - p[3]))), hi = [0, 1, 2].map((k) => Math.max(...q.map((p) => p[k] + p[3])));
+  return (x, y, z) => { const b = Math.hypot(Math.max(lo[0] - x, 0, x - hi[0]), Math.max(lo[1] - y, 0, y - hi[1]), Math.max(lo[2] - z, 0, z - hi[2])); if (b > 0.12 * (hi[2] - lo[2] + hi[1] - lo[1] + hi[0] - lo[0]) + 0.04) return b; let d = Infinity; for (const f of segs) d = Math.min(d, f(x, y, z)); return d; };
+}
+/** Concatenate meshes that share attributes and skeleton. */
+export function join(...ms) {
+  const cat = (k, T) => { const o = new T(ms.reduce((a, m) => a + m[k].length, 0)); let i = 0; for (const m of ms) { o.set(m[k], i); i += m[k].length; } return o; }; let base = 0; const idx = [];
+  for (const m of ms) { for (const v of m.idx) idx.push(v + base); base += m.pos.length / 3; } return { pos: cat('pos', Float32Array), nor: cat('nor', Float32Array), col: cat('col', Float32Array), uv: cat('uv', Float32Array), idx: new Uint32Array(idx), weights: ms[0].weights && ms.flatMap((m) => m.weights) };
 }

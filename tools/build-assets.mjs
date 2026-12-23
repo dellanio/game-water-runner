@@ -1,7 +1,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { Document, NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions'; import { meshopt } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer'; import { encodeToKTX2 } from 'ktx2-encoder'; import sharp from 'sharp';
-import * as M from './assets/models.mjs'; import * as T from './assets/textures.mjs';
+import * as M from './assets/models.mjs'; import * as R from './assets/runner.mjs'; import * as T from './assets/textures.mjs';
 const out = path.join(path.dirname(fileURLToPath(import.meta.url)), '../public/assets'); fs.mkdirSync(out, { recursive: true });
 await MeshoptEncoder.ready; await MeshoptSimplifier.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
@@ -31,7 +31,7 @@ async function glb(file, entries) {
   await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium' })); await io.write(path.join(out, file), doc); console.log('->', file, fs.statSync(path.join(out, file)).size);
 }
 const only = process.argv[2], want = (k) => !only || only === k;
-if (want('chars')) await glb('characters.glb', [{ name: 'runner', m: simplify(M.runner(), 16000, 0.004), rig: M.runnerBones }, { name: 'cheetah', m: simplify(M.cheetah(), 12000, 0.006), rig: M.cheetahBones }, { name: 'racer', m: simplify(M.racer(), 9000) }, { name: 'jet', m: simplify(M.jet(), 9000) }]);
+if (want('chars')) await glb('characters.glb', [{ name: 'runner', m: (([b, h]) => R.join(simplify(b, 30000, 0.0012), simplify(h, 44000, 0.0008)))(R.runnerParts()), rig: R.runnerBones }, { name: 'cheetah', m: simplify(M.cheetah(), 12000, 0.006), rig: M.cheetahBones }, { name: 'racer', m: simplify(M.racer(), 9000) }, { name: 'jet', m: simplify(M.jet(), 9000) }]);
 if (want('world')) {
   const lod = (name, m, t) => t.map((n, i) => ({ name: `${name}_${i}`, m: simplify(m, n, [0.01, 0.05, 0.2][i]) }));
   await glb('world.glb', [...lod('rock0', M.rock(1, 1.1), [5000, 1200, 260]), ...lod('rock1', M.rock(2, 1.7), [5000, 1200, 260]), ...lod('rock2', M.rock(5, 0.7), [5000, 1200, 260]), ...lod('reef', M.reef(), [3500, 900, 220]), ...lod('mesa0', M.mesa(1, 1.5, 1.2, 2.2), [9000, 2200, 500]), ...lod('mesa1', M.mesa(3, 2.6, 1.3, 1.5), [9000, 2200, 500]), ...lod('mesa2', M.mesa(7, 0.8, 0.8, 2.9), [7000, 1800, 400]), ...lod('arch', M.arch(), [9000, 2200, 500]), ...lod('portal', M.portal(), [9000, 2200, 500])]);

@@ -1,12 +1,12 @@
-import { BufferAttribute, BufferGeometry, Group, Mesh, MathUtils, Vector3, type Bone, type SkinnedMesh } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, MathUtils, Vector3, type Bone, type SkinnedMesh } from 'three/webgpu';
 import { uniform } from '../render/tsl.ts';
-import { characterMaterial, heroFlash, scarfMaterial, vehicleMaterial } from '../render/materials.ts';
+import { characterMaterial, heroFlash, runnerMaterial, scarfMaterial, vehicleMaterial } from '../render/materials.ts';
 import { F } from '../render/frame.ts';
 import type { Assets } from '../render/assets.ts';
 import type { Game } from '../sim/game.ts';
 import type { RivalKind } from '../sim/milestones.ts';
 
-const RUNNER = ['hips', 'spine', 'chest', 'neck', 'head', 'armL', 'foreL', 'handL', 'armR', 'foreR', 'handR', 'legL', 'shinL', 'footL', 'legR', 'shinR', 'footR'] as const;
+const RUNNER = ['hips', 'spine', 'chest', 'neck', 'head', 'armL', 'foreL', 'handL', 'armR', 'foreR', 'handR', 'legL', 'shinL', 'footL', 'legR', 'shinR', 'footR', 'pony', 'pony2'] as const;
 const CHEETAH = ['body', 'fore', 'rear', 'neck', 'head', 'fL', 'fL2', 'fR', 'fR2', 'bL', 'bL2', 'bR', 'bR2', 'tail', 'tail2'] as const;
 const { lerp, smoothstep, clamp, damp } = MathUtils;
 
@@ -15,11 +15,17 @@ function rig<K extends string>(mesh: SkinnedMesh, names: readonly K[]): { group:
   group.add(bones[0], mesh); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; return { group, b: Object.fromEntries(names.map((n, i) => [n, bones[i]])) as Record<K, Bone> };
 }
 
+/** Quantized skinned vertices only make sense through the bind matrices: recover the rest pose in metres for the painted outfit. */
+function addRestPose(m: SkinnedMesh, rootY: number): void {
+  const p = m.geometry.getAttribute('position'), M = new Matrix4().makeTranslation(0, rootY, 0).multiply(m.skeleton.boneInverses[0]), v = new Vector3(), out = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) { v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(M); out.set([v.x, v.y, v.z], i * 3); } m.geometry.setAttribute('rest', new BufferAttribute(out, 3));
+}
+
 export class Runner {
   readonly group: Group; private b: Record<(typeof RUNNER)[number], Bone>; private hipsY: number; private phase = 0; private air = 0; private anchor = uniform(new Vector3()); private tmp = new Vector3(); readonly scarf: Mesh;
   /** Fires on every footfall. */ onStep: () => void = () => undefined;
   constructor(a: Assets) {
-    const r = rig(a.runner, RUNNER); this.group = r.group; this.b = r.b; this.hipsY = r.b.hips.position.y; a.runner.material = characterMaterial(); this.group.name = 'Iris';
+    const r = rig(a.runner, RUNNER); this.group = r.group; this.b = r.b; this.hipsY = r.b.hips.position.y; addRestPose(a.runner, 0.93); a.runner.material = runnerMaterial(); this.group.name = 'Iris';
     const S = 36, g = new BufferGeometry(), al: number[] = [], ac: number[] = [], pos: number[] = [], idx: number[] = []; for (let i = 0; i <= S; i++) for (const w of [-1, 0, 1]) { al.push(i / S); ac.push(w); pos.push(w * 0.07, 0, i / S); } for (let i = 0; i < S; i++) for (let j = 0; j < 2; j++) { const o = i * 3 + j; idx.push(o, o + 1, o + 3, o + 1, o + 4, o + 3); }
     g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('along', new BufferAttribute(new Float32Array(al), 1)); g.setAttribute('across', new BufferAttribute(new Float32Array(ac), 1)); g.setIndex(idx); g.computeVertexNormals();
     this.scarf = new Mesh(g, scarfMaterial(this.anchor)); this.scarf.frustumCulled = false; this.scarf.castShadow = false; this.scarf.name = 'Cachecol';
@@ -36,6 +42,7 @@ export class Runner {
     };
     arm(b.armL, b.foreL, 1, Math.PI); arm(b.armR, b.foreR, -1, 0);
     const bank = clamp(-game.vx * 0.032, -0.42, 0.42); b.hips.position.y = this.hipsY - lerp(0.015, 0.1, 1 - walk) + Math.abs(Math.sin(p)) * lerp(0.03, 0.07, 1 - walk) * (1 - dash * 0.6); b.hips.rotation.set(-lean * 0.45, Math.sin(p) * 0.12 * (1 - dash), 0); b.spine.rotation.set(-lean * 0.35, -Math.sin(p) * 0.1 * (1 - dash), 0); b.chest.rotation.set(-lean * 0.3, -Math.sin(p) * 0.12 * (1 - dash), 0); b.neck.rotation.x = lean * 0.45; b.head.rotation.set(lean * 0.42, bank * 0.5, 0);
+    const sway = Math.sin(p) * lerp(0.05, 0.16, 1 - walk), bounce = Math.sin(p * 2 + 0.8), droop = lerp(-0.95, 0.12, smoothstep(k, 0.02, 0.4)); b.pony.rotation.set(droop * 0.6 + bounce * 0.07, sway - bank * 0.6, 0); b.pony2.rotation.set(droop * 0.35 + Math.sin(p * 2 - 0.4) * 0.12, sway * 1.4 - bank * 0.5, 0);
     const stun = game.stun > 0 ? Math.max(0, game.stun - 0.7) : 0; this.group.position.set(game.x, game.y, 0); this.group.rotation.set(0, -bank * 0.5, bank + Math.sin(game.stun * 30) * stun * 0.22); heroFlash.value = stun;
     this.group.updateMatrixWorld(true); b.neck.getWorldPosition(this.tmp); this.anchor.value.set(this.tmp.x, this.tmp.y - 0.01, this.tmp.z + 0.07);
   }

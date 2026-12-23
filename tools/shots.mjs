@@ -8,6 +8,7 @@ const SHOTS = {
   walk: { v: 5 * K, sim: 240, sun: 0.6 }, run: { v: 34 * K, sim: 300, sun: 0.9 }, cheetah: { v: 108 * K, sim: 200, sun: 1.1, rival: ['cheetah', -13] }, racer: { v: 246 * K, sim: 220, sun: 1.5, rival: ['racer', -13] },
   jet: { v: 885 * K, sim: 260, sun: 0.4, rival: ['jet', -13] }, mach1: { v: 346, sim: 260, sun: 0.2, mach: 0.32 }, sunset: { v: 90 * K, sim: 500, sun: 4.6 },
   portal: { v: 70 * K, sim: 300, sun: 1.0, row: 'portal' }, reef: { v: 70 * K, sim: 300, sun: 1.0, row: 'reef' },
+  back: { v: 34 * K, sim: 300, sun: 1.1, cam: { pos: [0.9, 1.5, 2.7], look: [0, 0.95, 0], fov: 36 } }, face: { v: 34 * K, sim: 312, sun: 6.0, cam: { pos: [0.45, 1.5, -1.25], look: [0, 1.42, -0.2], fov: 30 } },
   hero: { v: 60 * K, sim: 300, sun: 6.0, cam: { pos: [2.6, 1.1, -3.1], look: [0, 0.72, 0], fov: 42 } },
 };
 const args = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--disable-vulkan-surface', '--use-angle=swiftshader', '--ignore-gpu-blocklist'];
