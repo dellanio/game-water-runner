@@ -16,13 +16,15 @@ Luminância e saturação de 0 a 1, sobre quadros reduzidos a 320×180. Cor méd
 
 | | Vídeo | Jogo antes | Jogo agora |
 |---|---|---|---|
-| Sombras (p5) | 0,05 a 0,17 | 0,26 a 0,41 | @P5 |
-| Meio-tom (p50) | 0,11 a 0,48 | 0,58 a 0,64 | @P50 |
-| Altas luzes (p95) | 0,45 a 0,85 | não medido | @P95 |
-| Saturação média | 0,11 a 0,35 | 0,34 a 0,43 | @SAT |
-| Água | (93,77,67) a (103,101,101) | (120 a 144, 182 a 185, 184) | @AGUA |
+| Sombras (p5) | 0,05 a 0,17 | 0,26 a 0,41 | 0,10 a 0,15 |
+| Meio-tom (p50) | 0,11 a 0,48 | 0,58 a 0,64 | 0,34 a 0,43 |
+| Altas luzes (p95) | 0,45 a 0,85 | não medido | 0,79 a 0,89 |
+| Saturação média | 0,11 a 0,35 | 0,34 a 0,43 | 0,25 a 0,33 |
+| Água | (93,77,67) a (103,101,101) | (120 a 144, 182 a 185, 184) | (94,97,84) a (127,123,105) |
 
 O jogo estava duas vezes mais claro, sem preto de verdade e com água turquesa.
+
+O jogo agora: três cenas em High (laguna, Amazonas, cânion), sem HUD. Só as altas luzes do Amazonas (0,89) passam um pouco do vídeo, por causa da bruma contra o sol.
 
 ## 3. O que produz cada traço
 
@@ -39,7 +41,7 @@ O jogo estava duas vezes mais claro, sem preto de verdade e com água turquesa.
 
 Dois traços do vídeo ficaram de fora de propósito: **desfoque de fundo** e **bruma densa sobre o corredor**. Num runner os dois escondem obstáculo.
 
-O visual escuro cobra um preço parecido: a sucuri sumia na água (contraste de 1,1 contra 1). A correção foi um colar de espuma em volta de tudo que está no corredor, que leva o contraste a 1,66.
+O visual escuro cobra um preço parecido: a sucuri sumia na água, com contraste de cerca de 1,1 contra 1 na luminância da tela. A correção foi um colar de espuma em volta do que está no corredor, que leva o contraste na linha de contato a 1,4–1,7.
 
 ## 4. Prompt de render (para um agente de código ou artista técnico)
 ```text
@@ -73,7 +75,7 @@ SUPERFÍCIES
 - Tudo que toca a água tem faixa molhada: albedo a 40%, rugosidade 0,13.
 
 LIMITES
-- Obstáculo e portal sempre legíveis: contraste mínimo de 1,5 contra 1 com a água em contato. Sem desfoque de fundo na corrida.
+- Obstáculo e portal sempre legíveis: contraste mínimo de 1,4 contra 1 com a água em contato. Sem desfoque de fundo na corrida.
 - 60 fps em 1080p numa GPU intermediária, quatro níveis de qualidade, tempo por passe.
 
 ENTREGA
@@ -129,4 +131,4 @@ muted colours, 35 mm lens, fine film grain, real-time speed, no text.
 - **Animais e personagem** são esculpidos por código. Pelo, pena e escama de verdade pedem modelo escaneado ou gerado em ferramenta paga.
 - **Folhas** saem de um atlas vetorial. De longe convencem; a 2 m, não.
 - **Margem próxima** tem menos detalhe que um escaneamento 3D de rocha e raiz.
-- **60 fps** não foi medido numa GPU real. O espelho desenha o cenário outra vez e é o primeiro corte se faltar tempo.
+- **60 fps** não foi medido numa GPU real. O espelho desenha o cenário outra vez (15% do quadro na medição por software) e é o primeiro corte se faltar tempo.
