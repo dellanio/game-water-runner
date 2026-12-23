@@ -34,6 +34,8 @@ export class Sun {
     const csm = new CSMShadowNode(this.light, { cascades: q.cascades, maxFar: q.shadowFar, mode: 'practical', lightMargin: 90 }); csm.fade = true;
     this.csm = csm; (s as N).shadowNode = csm; this.fov = 0; (this.scene as N).needsUpdate = true;
   }
+  /** While frozen, another camera reuses the last shadow maps instead of drawing every cascade again. */
+  freeze(on: boolean): void { for (const l of (this.csm as N)?.lights ?? []) l.shadow.autoUpdate = !on; }
   update(dir: { x: number; y: number; z: number }): void {
     this.light.position.set(dir.x * 100, dir.y * 100, dir.z * 100);
     if (this.csm && Math.abs(this.camera.fov - this.fov) > 1.5) { this.fov = this.camera.fov; this.csm.updateFrustums(); }

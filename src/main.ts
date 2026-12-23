@@ -33,7 +33,7 @@ async function start(): Promise<void> {
   scene.backgroundNode = air.background(); scene.fogNode = air.fogNode(); scene.environmentIntensity = 0.85; scene.add(world.group, runner.group, runner.scarf, rivals.group);
 
   const qp = params.get('q'), sq = store.get('waterrunner.q'); let quality: QualityId = isQuality(qp) ? qp : isQuality(sq) ? sq : matchMedia('(pointer: coarse)').matches ? 'low' : 'high', water: ReturnType<typeof createWater> | null = null, spray: ReturnType<typeof createSpray> | null = null, mirror: Reflection | null = null;
-  const draw = (dt: number): void => { camera.updateMatrixWorld(); mirror?.render(renderer, scene, camera); pipeline.render(dt); };
+  const draw = (dt: number): void => { camera.updateMatrixWorld(); sun.freeze(true); mirror?.render(renderer, scene, camera); sun.freeze(false); pipeline.render(dt); };
   const resize = () => { const q = QUALITY[quality], w = innerWidth, h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * q.scale * dyn.scale); renderer.setSize(w, h, false); chase.resize(w, h); };
   const applyQuality = (id: QualityId) => {
     quality = id; const q = QUALITY[id]; sun.configure(q); pipeline.prepare(q); if (water) { scene.remove(water.main, water.pre); water.dispose(); } if (spray) scene.remove(spray);
