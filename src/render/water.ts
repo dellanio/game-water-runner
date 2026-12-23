@@ -20,9 +20,10 @@ function surface(t: Textures, p: N): N {
     const k = F.factor as N, dx = positionWorld.x.sub((F.runner as N).x), z = max(positionWorld.z as N, 0), air = smoothstep(1.2, 0.2, (F.runner as N).y);
     const width = z.mul(mix(0.5, 0.2, k)).add(0.16).add(sqrt(z).mul(0.16)), side = abs(dx).div(width), life = exp(z.mul(mix(-0.35, -0.035, k))).mul(smoothstep(0.0, 0.12, k)).mul(air).mul(smoothstep(-0.25, 0.1, positionWorld.z as N));
     const crest = exp(side.sub(1).mul(5).pow(2).negate()).mul(life); slope.x.addAssign(dx.sign().mul(crest).mul(0.55)); slope.y.addAssign(crest.mul(0.25));
-    const f1 = masks.sample(vec2(xz.x, xz.y.mul(mix(1, 0.35, k))).mul(tile(310)).add(slope.mul(0.05))).b, f2 = masks.sample(xz.mul(tile(890)).add(slope.mul(0.05))).b;
+    // two bent cell layers cut by soft noise: foam drifts in ragged rafts, never in a honeycomb
+    const raft = masks.sample(xz.mul(tile(83)).add(slope.mul(0.03))).rg, bend = raft.sub(0.5).mul(0.22), f1 = masks.sample(vec2(xz.x, xz.y.mul(mix(1, 0.35, k))).mul(tile(310)).add(bend).add(slope.mul(0.05))).b, f2 = masks.sample(xz.yx.mul(tile(743)).sub(bend).add(slope.mul(0.05))).b;
     const churn = smoothstep(1.15, 0.15, side).mul(life).mul(mix(0.5, 1, k)), edge = crest.mul(1.1);
-    const wake = smoothstep(0.38, 0.95, f1.mul(0.7).add(f2.mul(0.4)).add(churn.add(edge).mul(0.95)).sub(0.5)).mul(saturate(churn.add(edge).mul(2.4)));
+    const wake = smoothstep(0.38, 0.95, f1.mul(0.34).add(f2.mul(0.34)).add(raft.y.mul(0.72)).add(churn.add(edge).mul(0.95)).sub(0.54)).mul(saturate(churn.add(edge).mul(2.4)));
     // ring ripples from each footfall while still walking
     const r = vec2(dx, positionWorld.z).length(), ring = (r.mul(16).sub(T.mul(11)) as N).sin().mul(exp(r.mul(-1.8))).mul(smoothstep(0.3, 0.05, k)).mul(air); slope.addAssign(vec2(dx, positionWorld.z).div(max(r, 0.05)).mul(ring).mul(0.22));
     // supersonic shock flattens a disc of water that races outwards
