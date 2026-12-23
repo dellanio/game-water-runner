@@ -1,6 +1,6 @@
-import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, MathUtils, Vector3, type Bone, type SkinnedMesh } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, MathUtils, Vector3, type Bone, type Material, type SkinnedMesh } from 'three/webgpu';
 import { uniform } from '../render/tsl.ts';
-import { characterMaterial, heroFlash, runnerMaterial, scarfMaterial, vehicleMaterial } from '../render/materials.ts';
+import { characterMaterial, heroFlash, runnerMaterial, scarfMaterial, vehicleMaterial, faunaMaterial, type Textures } from '../render/materials.ts';
 import { F } from '../render/frame.ts';
 import type { Assets } from '../render/assets.ts';
 import type { Game } from '../sim/game.ts';
@@ -48,25 +48,33 @@ export class Runner {
   }
 }
 
+export const furRival = (): Material => characterMaterial(0.45);
+export const flyingRival = (t: Textures): Material => { const m = faunaMaterial(t, 'flap', { root: 0.055, joint: 0.28, rate: 7, swing: 0.5, lift: 0.14, coat: 0.25 }); m.userData.scrolls = false; m.userData.still = true; return m; };
+
 /** A rival keeps pace just ahead, then falls behind once its speed is beaten. */
 export class Rivals {
-  readonly group = new Group(); private models: Record<RivalKind, Group>; private cat: Record<(typeof CHEETAH)[number], Bone>; active: RivalKind | null = null; private z = 0; private beaten = false; private phase = 0; private shownFor = new Set<string>();
+  readonly group = new Group(); private models: Partial<Record<RivalKind, Group>>; private cats: Partial<Record<RivalKind, Record<(typeof CHEETAH)[number], Bone>>> = {}; active: RivalKind | null = null; private z = 0; private beaten = false; private phase = 0; private shownFor = new Set<string>();
   constructor(a: Assets) {
-    const c = rig(a.cheetah, CHEETAH); this.cat = c.b; a.cheetah.material = characterMaterial(0.7); const wrap = (m: Mesh) => { const g = new Group(); m.material = vehicleMaterial(); m.castShadow = m.receiveShadow = true; g.add(m); return g; };
-    this.models = { cheetah: c.group, racer: wrap(a.racer), jet: wrap(a.jet) }; c.group.scale.setScalar(1.7); this.models.jet.scale.setScalar(1.15); for (const m of Object.values(this.models)) { m.visible = false; this.group.add(m); }
+    const c = rig(a.cheetah, CHEETAH); this.cats.cheetah = c.b; a.cheetah.material = characterMaterial(0.7); const wrap = (m: Mesh) => { const g = new Group(); m.material = vehicleMaterial(); m.castShadow = m.receiveShadow = true; g.add(m); return g; };
+    this.models = { cheetah: c.group, racer: wrap(a.racer), jet: wrap(a.jet) }; c.group.scale.setScalar(1.7); this.models.jet!.scale.setScalar(1.15); for (const m of Object.values(this.models)) { m.visible = false; this.group.add(m); }
+  }
+  /** Phase rivals arrive with their river's assets. */
+  install(kind: 'onca' | 'carcara', mesh: SkinnedMesh | Mesh, material: Material): void {
+    if (this.models[kind]) return; mesh.material = material; let g: Group; if (kind === 'onca') { const r = rig(mesh as SkinnedMesh, CHEETAH); g = r.group; this.cats.onca = r.b; g.scale.setScalar(1.6); } else { g = new Group(); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; g.add(mesh); g.scale.setScalar(2.5); } g.visible = false; this.models[kind] = g; this.group.add(g);
   }
   reset(): void { this.shownFor.clear(); this.hide(); }
-  private hide(): void { if (this.active) this.models[this.active].visible = false; this.active = null; }
-  show(kind: RivalKind, z = -26): void { this.hide(); this.active = kind; this.z = z; this.beaten = false; this.shownFor.add(kind); this.models[kind].visible = true; }
+  private hide(): void { if (this.active) this.models[this.active]!.visible = false; this.active = null; }
+  show(kind: RivalKind, z = -26): void { if (!this.models[kind]) return; this.hide(); this.active = kind; this.z = z; this.beaten = false; this.shownFor.add(kind); this.models[kind]!.visible = true; }
   /** Player beat the milestone: let the rival drop back through the frame. */
-  defeat(kind: RivalKind): void { if (this.active !== kind) this.show(kind, -10); this.beaten = true; }
+  defeat(kind: RivalKind): void { if (this.active !== kind) this.show(kind, -10); this.beaten = this.active === kind; }
   update(game: Game, dt: number, time: number): void {
     const next = game.next; if (!this.active && next?.rival && !this.shownFor.has(next.rival) && game.speed > next.speed * 0.78) this.show(next.rival, -60); F.rival.value = damp(F.rival.value, this.active && this.active !== 'jet' ? 1 : 0, 4, dt); if (!this.active) return;
-    const kind = this.active, m = this.models[kind]; if (this.beaten) { this.z += dt * (6 + Math.max(0, this.z + 10) * 1.4); if (this.z > 26) return this.hide(); } else this.z = damp(this.z, -13 - (next ? (1 - game.speed / next.speed) * 40 : 0), 1.1, dt);
+    const kind = this.active, m = this.models[kind]!; if (this.beaten) { this.z += dt * (6 + Math.max(0, this.z + 10) * 1.4); if (this.z > 26) return this.hide(); } else this.z = damp(this.z, -13 - (next ? (1 - game.speed / next.speed) * 40 : 0), 1.1, dt);
     if (kind === 'jet') { m.position.set(3.6 + Math.sin(time * 0.7) * 0.8, 7.4 + Math.sin(time * 1.1) * 0.35, this.z - 9); m.rotation.set(0.02, 0, 0.16 + Math.sin(time * 0.7) * 0.07); }
     else if (kind === 'racer') { m.position.set(5.6, 0.02 + Math.sin(time * 11) * 0.035, this.z); m.rotation.set(0.035 + Math.sin(time * 9) * 0.01, 0, 0); }
+    else if (kind === 'carcara') { m.position.set(4.6 + Math.sin(time * 0.8) * 0.5, 2.5 + Math.sin(time * 1.3) * 0.3, this.z + 3); m.rotation.set(0.05, 0.05, Math.sin(time * 0.8 + 1) * 0.16); }
     else {
-      this.phase += dt * 15; const p = this.phase, c = this.cat, s = Math.sin(p), g = (u: Bone, l: Bone, o: number, a: number) => { u.rotation.x = Math.sin(p + o) * a; l.rotation.x = -Math.max(0, Math.cos(p + o)) * 1.3 - 0.1; };
+      this.phase += dt * (kind === 'onca' ? 13 : 15); const p = this.phase, c = this.cats[kind]!, s = Math.sin(p), g = (u: Bone, l: Bone, o: number, a: number) => { u.rotation.x = Math.sin(p + o) * a; l.rotation.x = -Math.max(0, Math.cos(p + o)) * 1.3 - 0.1; };
       g(c.fL, c.fL2, 0, 1.05); g(c.fR, c.fR2, 0.5, 1.05); g(c.bL, c.bL2, Math.PI, 1.1); g(c.bR, c.bR2, Math.PI + 0.5, 1.1); c.fore.rotation.x = s * 0.2; c.rear.rotation.x = -s * 0.28; c.neck.rotation.x = -s * 0.15 - 0.1; c.head.rotation.x = 0.1; c.tail.rotation.set(0.25 + s * 0.2, Math.sin(p * 0.5) * 0.3, 0); c.tail2.rotation.x = 0.2 - s * 0.2; m.position.set(4.9, 0.06 + Math.max(0, Math.cos(p)) * 0.16, this.z);
     }
   }

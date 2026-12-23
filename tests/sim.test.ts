@@ -1,3 +1,5 @@
+import { LANE } from '../src/sim/track.ts';
+import { RIVERS, beachAt, groundHeight, halfWidth, inland } from '../src/world/river.ts';
 import { describe, expect, it } from 'vitest';
 import { cost, UPGRADES } from '../src/sim/economy.ts';
 import { formatDistance, formatKmh, formatNumber } from '../src/sim/format.ts';
@@ -76,5 +78,17 @@ describe('assets', () => {
     const { BufferAttribute, BufferGeometry, Matrix4 } = await import('three/webgpu'), { dequantize } = await import('../src/render/assets.ts');
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Int16Array([32767, 0, -32767]), 3, true)); g.setAttribute('normal', new BufferAttribute(new Int8Array([0, 127, 0]), 3, true));
     const p = dequantize(g).applyMatrix4(new Matrix4().makeScale(2.18, 2.18, 2.18)).getAttribute('position'); expect(p.getX(0)).toBeCloseTo(2.18, 3); expect(p.getZ(0)).toBeCloseTo(-2.18, 3);
+  });
+  it('abre as fases pela velocidade e volta a correr do zero no rio novo', () => {
+    const g = new Game(); expect(g.setPhase('amazonia')).toBe(false); g.warp(115 / 3.6); g.step(1 / 60); expect(g.unlocked.has('amazonia')).toBe(true); expect(g.unlocked.has('sao-francisco')).toBe(false); g.drops = 77; const stride = g.levels.stride;
+    expect(g.setPhase('amazonia')).toBe(true); expect(g.speed).toBeCloseTo(1.4); expect(g.position).toBe(0); expect(g.drops).toBe(77); expect(g.levels.stride).toBe(stride); expect(g.next?.rival).toBe('onca');
+    g.stun = 1e9; for (let i = 0; i < 3000; i++) g.step(1 / 60); expect(g.reached.has('onca')).toBe(true); expect(g.next?.id).toBe('racer');
+  });
+  it('prestígio preserva os rios abertos; o save guarda a fase e aceita saves antigos', () => {
+    const g = new Game(); g.warp(260 / 3.6); g.step(1 / 60); g.setPhase('sao-francisco'); g.reached.add('mach1'); g.prestige(); expect(g.unlocked.size).toBe(3); expect(g.phase).toBe('sao-francisco');
+    const h = new Game(); h.load(JSON.parse(JSON.stringify(g.save()))); expect(h.phase).toBe('sao-francisco'); const old = JSON.parse(JSON.stringify(g.save())); delete old.phase; delete old.unlocked; old.reached = ['walk', 'cheetah']; const o = new Game(); expect(o.load(old)).toBe(true); expect(o.phase).toBe('laguna'); expect([...o.unlocked]).toEqual(['laguna', 'amazonia']); const bad = g.save() as unknown as Record<string, unknown>; bad.phase = 'marte'; const q = new Game(); q.load(bad); expect(q.phase).toBe('laguna');
+  });
+  it('as margens nunca invadem as faixas e fecham o ciclo de 1024 m', () => {
+    for (const r of Object.values(RIVERS)) for (const side of [-1, 1]) for (let s = 0; s < 1024; s += 4) { const edge = halfWidth(r, side, s) - r.beach * beachAt(side, s); expect(edge).toBeGreaterThan(LANE * 1.5 + 2); expect(halfWidth(r, side, s + 1024)).toBeCloseTo(halfWidth(r, side, s), 6); expect(groundHeight(r, inland(r, side, s, 0))).toBeLessThan(-1); }
   });
 });

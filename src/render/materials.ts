@@ -1,5 +1,7 @@
-import { DoubleSide, MeshStandardNodeMaterial, PhysicalLightingModel, type Texture } from 'three/webgpu';
-import { BRDF_Lambert, Fn, abs, exp, normalFlat, attribute, cameraViewMatrix, diffuseColor, dot, float, fract, fwidth, max, mix, normalView, normalWorldGeometry, normalize, positionViewDirection, pow, saturate, sin, smoothstep, sqrt, texture, transformNormalToView, uniform, uv, varying, vec2, vec3, vec4, vertexColor, vertexStage, positionLocal } from './tsl.ts';
+import { DoubleSide, FrontSide, MeshStandardNodeMaterial, PhysicalLightingModel, type Texture } from 'three/webgpu';
+import { BRDF_Lambert, Fn, abs, exp, normalFlat, attribute, cameraViewMatrix, diffuseColor, dot, float, fract, fwidth, max, mix, normalView, normalWorldGeometry, normalize, positionViewDirection, pow, saturate, sin, smoothstep, sqrt, texture, transformNormalToView, uniform, uv, varying, vec2, vec3, vec4, vertexColor, vertexStage, positionLocal, cos, luminance, positionGeometry, positionWorld } from './tsl.ts';
+import { RIVERS, riverHeight } from '../world/river.ts';
+import type { PhaseId } from '../sim/phases.ts';
 import { F, SCROLL_PERIOD, trackPosition, type N } from './frame.ts';
 
 export interface Textures { waterA: Texture; waterB: Texture; rock: Texture; sand: Texture; masks: Texture }
@@ -20,13 +22,13 @@ export const caustics: N = (masks: N, p: N, depth: N) => {
 };
 
 /** Sandstone and gold props: vertex paint + tiling PBR detail + wet band + underwater caustics. */
-export function propMaterial(t: Textures, band = 0.5): MeshStandardNodeMaterial {
+export function propMaterial(t: Textures, band = 0.5, strata = 1): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial(); m.name = 'Prop'; m.userData.scrolls = true;
   const p = trackPosition, rock = texture(t.rock), masks = texture(t.masks) as N, rm = uv(), n = normalWorldGeometry, stone = rm.y.oneMinus();
   const cav = masks.sample(vec2(p.x.add(p.z), p.y).mul(tile(340))).r, wet = smoothstep(0.42, 0.04, p.y.add(sin(p.x.mul(2).add((F.time as N).mul(1.3))).mul(0.05))).mul(stone);
   const warp = masks.sample(vec2(p.x.add(p.z.mul(0.7)), p.y.mul(2)).mul(tile(Math.max(1, Math.round(60 / band))))).g, phase = p.y.div(band).add(warp.mul(2.2)), b1 = smoothstep(-0.35, 0.5, sin(phase.mul(6.2832))), b2 = smoothstep(0.2, 0.9, sin(phase.mul(16.3)));
   const layers = mix(vec3(0.72, 0.52, 0.47), vec3(1.12, 1.08, 1), b1).mul(mix(1, 0.86, b2)), upright = smoothstep(0.85, 0.5, n.y);
-  const base = (vertexColor() as N).rgb.mul(mix(vec3(1), layers, stone.mul(upright))).mul(mix(1, cav.mul(0.85).add(0.62), stone)).mul(mix(1, 0.66, wet));
+  const base = (vertexColor() as N).rgb.mul(mix(vec3(1), layers, stone.mul(upright).mul(strata))).mul(mix(1, cav.mul(0.85).add(0.62), stone)).mul(mix(1, 0.66, wet));
   m.colorNode = vec4(base, 1);
   m.normalNode = transformNormalToView(mix(n, triplanar(rock, p, n, tile(300), 0.85), stone));
   m.roughnessNode = mix(rm.x.mul(mix(1, cav.mul(0.5).add(0.72), stone)), 0.16, wet).clamp(0.05, 1);
@@ -42,6 +44,33 @@ export const seabedHeight: N = Fn(([x, z, masks]: N[]) => {
   const shelf = smoothstep(9, 46, d.add(a.sub(0.5).mul(38))).mul(4.6).add(smoothstep(60, 400, d).mul(9));
   return float(-1.05).sub(shelf).add(a.sub(0.5).mul(1.5)).add(b.sub(0.5).mul(0.55)).min(-0.45);
 });
+/** River bed and banks: mud and leaf litter in the forest, pale and red sand in the canyon. */
+export function riverbedMaterial(t: Textures, phase: Exclude<PhaseId, 'laguna'>): MeshStandardNodeMaterial {
+  const m = new MeshStandardNodeMaterial(); m.name = 'Riverbed'; m.userData.scrolls = true; const masks = texture(t.masks) as N, sand = texture(t.sand) as N, z = (F.scroll as N).sub(positionLocal.z), x = positionLocal.x, forest = phase === 'amazonia';
+  const lump = masks.sample(vec2(x, z).mul(tile(38))).level(1).g.sub(0.5), small = masks.sample(vec2(x, z).mul(tile(150))).level(1).g.sub(0.5); m.positionNode = vec3(x, riverHeight(RIVERS[phase], x, z).add(lump.mul(forest ? 0.8 : 0.5)).add(small.mul(0.18)), positionLocal.z);
+  const p = trackPosition, s = sand.sample(p.xz.mul(tile(230))).xyz.mul(2).sub(1), blot = masks.sample(p.xz.mul(tile(57))).g, fine = masks.sample(p.xz.mul(tile(310))).r, wet = smoothstep(0.35, 0.02, p.y);
+  const land = forest ? mix(vec3(0.16, 0.095, 0.045), vec3(0.09, 0.15, 0.035), smoothstep(0.42, 0.62, blot)) : mix(vec3(0.62, 0.36, 0.19), vec3(0.5, 0.4, 0.17), smoothstep(0.5, 0.66, blot)), below = forest ? vec3(0.3, 0.2, 0.09) : vec3(0.6, 0.5, 0.33), base = mix(below, land, smoothstep(0.05, forest ? 0.4 : 0.9, p.y)).mul(fine.mul(0.8).add(0.65)).mul(mix(1, 0.6, wet)).toVar();
+  m.colorNode = vec4(base, 1); m.roughnessNode = mix(0.95, 0.45, wet.mul(smoothstep(-0.05, 0.03, p.y))); m.metalnessNode = float(0); m.normalNode = transformNormalToView(normalize(vec3(s.x.mul(0.7), 1, s.y.mul(0.7)))); m.emissiveNode = base.mul(caustics(masks, p, p.y.negate())).mul(F.sunColor as N).mul(saturate((F.sunDir as N).y)).mul(forest ? 0.07 : 0.16); return m;
+}
+/** Leaf cards: crown-shaped normals, light glowing through the blades, wind that grows with height. */
+export function foliageMaterial(atlas: Texture): MeshStandardNodeMaterial {
+  const m = new MeshStandardNodeMaterial({ side: DoubleSide }); m.name = 'Foliage'; m.userData.scrolls = true; const tex = texture(atlas) as N, t = F.time as N, w = positionLocal, track = (F.scroll as N).sub(w.z);
+  const gust = sin(track.mul((Math.PI * 2 * 24) / SCROLL_PERIOD).add(w.x.mul(0.21)).add(t.mul(1.3))), flutter = sin(track.mul((Math.PI * 2 * 260) / SCROLL_PERIOD).add(w.x.mul(2.3)).add(w.y.mul(1.9)).add(t.mul(4.1))), amp = smoothstep(0.2, 14, w.y); m.positionNode = w.add(vec3(gust.mul(0.22).mul(amp).add(flutter.mul(0.035)), flutter.mul(0.03), flutter.mul(0.03)));
+  const mip = max(fwidth(uv().x), fwidth(uv().y)).mul(1024).log2().max(0); m.opacityNode = tex.a.mul(mip.mul(0.16).add(1)); m.alphaTest = 0.42; const c = tex.rgb.mul((vertexColor() as N).rgb).toVar(); m.colorNode = c; m.roughnessNode = float(0.62); m.metalnessNode = float(0); m.normalNode = transformNormalToView(normalWorldGeometry);
+  const V: N = positionViewDirection, L: N = cameraViewMatrix.transformDirection(F.sunDir as N), through = pow(saturate(dot(V, L.negate())), 3).mul(0.5).add(0.12); m.emissiveNode = c.mul(vec3(1.15, 1.25, 0.45)).mul(F.sunColor as N).mul(through).mul(0.16).mul(luminance((vertexColor() as N).rgb).clamp(0.2, 1)); return m;
+}
+export type Motion = 'idle' | 'flap' | 'snake' | 'swim' | 'dolphin';
+/** Animals. Regular meshes (not instanced), so motion happens in object space; every individual gets its own beat through userData.beat. */
+export function faunaMaterial(t: Textures, motion: Motion, { coat = 1, joint = 0.3, root = 0.05, rate = 7, swing = 0.55, lift = 0.12 } = {}): MeshStandardNodeMaterial {
+  const m = new MeshStandardNodeMaterial({ side: motion === 'flap' ? DoubleSide : FrontSide }); m.name = 'Fauna'; m.userData.scrolls = true; const p = positionLocal, T: N = (F.time as N).add((uniform(0) as N).onObjectUpdate(({ object }: N) => object.userData.beat ?? 0)), rm = uv();
+  if (motion === 'flap') { const s = abs(p.x), w = max(s.sub(root), 0), q = T.mul(rate), glide = smoothstep(-0.2, 0.5, sin(T.mul(0.55))), a1 = sin(q).mul(swing).mul(glide.mul(0.85).add(0.15)).add(lift), a2 = sin(q.sub(1.15)).mul(swing).mul(0.75).mul(glide.mul(0.85).add(0.15)).sub(lift * 0.8), i = w.min(joint), o = max(w.sub(joint), 0); m.positionNode = vec3(p.x.sign().mul(s.min(root).add(cos(a1).mul(i)).add(cos(a1.add(a2)).mul(o))), p.y.add(sin(a1).mul(i)).add(sin(a1.add(a2)).mul(o)).sub(sin(q).mul(glide).mul(0.03)), p.z); }
+  if (motion === 'snake') m.positionNode = p.add(vec3(0, sin(p.x.mul(1.5).sub(T.mul(1.9))).mul(0.045), sin(p.x.mul(1.05).sub(T.mul(1.5))).mul(0.2).mul(smoothstep(5.4, 2.5, p.x))));
+  if (motion === 'swim') m.positionNode = p.add(vec3(sin(p.z.mul(2.1).add(T.mul(rate))).mul(max(p.z.mul(root).add(0.1), 0).pow(1.5)).mul(swing), 0, 0)); if (motion === 'dolphin') m.positionNode = p.add(vec3(0, sin(p.z.mul(2.2).add(T.mul(rate))).mul(max(p.z.add(0.2), 0)).mul(swing), 0));
+  if (motion === 'idle') { const h = smoothstep(root, joint, p.z.negate()); m.positionNode = p.add(vec3(sin(T.mul(0.43)).mul(h).mul(0.05), sin(T.mul(0.7)).mul(h).mul(0.035).add(sin(T.mul(1.9)).mul(p.y).mul(0.006)), 0)); }
+  const g = varying(positionGeometry), strand = (texture(t.masks) as N).sample(vec2(g.z.mul(1.6), g.y.add(g.x.mul(0.7)).mul(6))).r, base = (vertexColor() as N).rgb.mul(mix(1, strand.mul(1.1).add(0.55), coat * 0.7)).toVar(), wet = smoothstep(0.16, 0.02, positionWorld.y); m.colorNode = vec4(base.mul(mix(1, 0.7, wet)), 1); m.roughnessNode = mix(rm.x, 0.15, wet).clamp(0.05, 1); m.metalnessNode = float(0);
+  // short fur catches the sky at grazing angles
+  m.emissiveNode = base.mul(F.skyColor as N).mul(pow(saturate(dot(normalView, positionViewDirection)).oneMinus(), 3)).mul(0.5 * coat); return m;
+}
 export function seabedMaterial(t: Textures): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial(); m.name = 'Seabed'; m.userData.scrolls = true;
   const masks = texture(t.masks) as N, sand = texture(t.sand) as N, z = (F.scroll as N).sub(positionLocal.z);

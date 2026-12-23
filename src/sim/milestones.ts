@@ -2,7 +2,7 @@ export const KMH = 1 / 3.6;
 export const MACH1 = 343;
 export const LIGHT = 299_792_458;
 
-export type RivalKind = 'cheetah' | 'racer' | 'jet';
+export type RivalKind = 'cheetah' | 'racer' | 'jet' | 'onca' | 'carcara';
 export interface Milestone { id: string; name: string; speed: number; rival?: RivalKind; locked?: boolean; toast: string }
 
 export const MILESTONES: readonly Milestone[] = [

@@ -1,9 +1,9 @@
 import { Color, NoToneMapping, PCFShadowMap, Scene, WebGPURenderer } from 'three/webgpu';
 import { Sound } from './audio/audio.ts';
-import { loadAssets } from './render/assets.ts';
+import { loadAssets, loadKit } from './render/assets.ts';
 import { Atmosphere, sunTransmittance } from './render/atmosphere.ts';
 import { ChaseCamera } from './render/camera.ts';
-import { F, SCROLL_PERIOD, type N } from './render/frame.ts';
+import { F, LOOKS, SCROLL_PERIOD, applyBiome, type N } from './render/frame.ts';
 import { Pipeline } from './render/pipeline.ts';
 import { DynamicResolution, QUALITY, isQuality, type QualityId } from './render/quality.ts';
 import { Sun } from './render/shadows.ts';
@@ -12,8 +12,9 @@ import { PassTimer } from './render/timing.ts';
 import { createWater } from './render/water.ts';
 import { UPGRADES } from './sim/economy.ts';
 import { Game } from './sim/game.ts';
+import { isPhase, phaseOf, type PhaseId } from './sim/phases.ts';
 import { Hud } from './ui/hud.ts';
-import { Rivals, Runner } from './world/characters.ts';
+import { Rivals, Runner, flyingRival, furRival } from './world/characters.ts';
 import { World } from './world/props.ts';
 
 const params = new URLSearchParams(location.search), SAVE = 'waterrunner.v1', $ = (id: string) => document.getElementById(id)!, manual = params.has('manual');
@@ -40,11 +41,20 @@ async function start(): Promise<void> {
   const color = new Color(); let time = 0, runnerX = 0, shock = 9, vapor = 0;
   const syncSun = (force = false) => {
     // slow circle that never sets: elevation breathes between ~10 and ~52 degrees; midday light comes from behind the runner, sunset from ahead
-    const a = game.sun, el = (31 + 21 * Math.sin(a)) * (Math.PI / 180), az = 0.35 + a; F.sunDir.value.set(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
+    const a = game.sun, [mean, swing] = LOOKS[game.phase].sun, el = (mean + swing * Math.sin(a)) * (Math.PI / 180), az = 0.35 + a; F.sunDir.value.set(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
     sunTransmittance(el, color); F.sunColor.value.copy(color).multiplyScalar(5.6); sun.light.color.copy(color); sun.light.intensity = 5.6; F.skyColor.value.setRGB(0.32, 0.56, 0.82).multiplyScalar(0.55 + 0.6 * Math.sin(el)); sun.update(F.sunDir.value); air.update(scene, force);
   };
   const buy = (i: number) => { const u = UPGRADES[i]; if (u && game.buy(u.id)) sound.buy(); };
-  const hud = new Hud(game, { buy: (id) => { if (game.buy(id)) sound.buy(); }, prestige: () => game.prestige() });
+  const hud = new Hud(game, { buy: (id) => { if (game.buy(id)) sound.buy(); }, prestige: () => game.prestige(), travel: (id) => { void travel(id); } });
+  // --- phases: fetch the river once, swap everything behind a curtain
+  const curtain = $('curtain'), ready = new Set<PhaseId>(['laguna']); let paused = false;
+  const prepare = async (id: PhaseId): Promise<void> => { if (id === 'laguna' || ready.has(id)) return; const kit = await loadKit(renderer, id); world.install(id, kit); rivals.install(id === 'amazonia' ? 'onca' : 'carcara', kit.rival, id === 'amazonia' ? furRival() : flyingRival(assets.textures)); ready.add(id); };
+  const enter = (): void => { applyBiome(game.phase); world.setPhase(game.phase); rivals.reset(); syncSun(true); };
+  const travel = async (id: PhaseId): Promise<void> => {
+    if (paused || id === game.phase || !game.unlocked.has(id)) return; paused = true; $('curtain-name').textContent = phaseOf(id).name; curtain.classList.add('on');
+    try { await Promise.all([prepare(id), new Promise((r) => setTimeout(r, 450))]); game.setPhase(id); enter(); step(1 / 60); pipeline.render(1 / 60); await new Promise(requestAnimationFrame); save(); hud.say(phaseOf(id).name, phaseOf(id).place); } catch (e) { console.error(e); hud.say('Sem conexão', 'Não deu para carregar esse rio. Tente de novo.'); }
+    curtain.classList.remove('on'); paused = false;
+  };
   runner.onStep = () => { sound.step(game.factor); };
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -52,13 +62,14 @@ async function start(): Promise<void> {
     time += dt; const before = game.position; game.step(dt);
     for (const e of game.drain()) {
       if (e.type === 'jump') sound.jump(); if (e.type === 'land') { sound.land(); chase.punch(0.16); } if (e.type === 'hit') { sound.hit(); chase.punch(0.62); } if (e.type === 'portal') { sound.portal(game.combo); chase.punch(0.1); }
+      if (e.type === 'unlock') { void prepare(e.phase).catch(() => undefined); setTimeout(() => hud.say(phaseOf(e.phase).name, 'Novo rio aberto: escolha no topo da tela'), 2600); }
       if (e.type === 'prestige') { rivals.reset(); hud.say(`+${e.echoes} eco${e.echoes > 1 ? 's' : ''}`, 'A onda recomeça mais forte'); }
       if (e.type === 'milestone') { const m = e.milestone; if (m.rival) rivals.defeat(m.rival); if (m.id === 'mach1') { shock = 0; vapor = 1.7; sound.boom(); chase.punch(1); if (!reduced) pipeline.flash.value = 0.75; hud.say('MACH 1', m.toast, true); } else { sound.milestone(); chase.punch(0.3); hud.say(m.name, m.toast); } }
     }
     shock += dt; vapor = Math.max(0, vapor - dt * 0.42); const m = game.mach, trans = m > 0.86 && m < 1 ? ((m - 0.86) / 0.14) * 0.75 : 0; F.shock.value = shock; F.vapor.value = Math.min(1, Math.max(vapor, trans)); pipeline.flash.value = Math.max(0, pipeline.flash.value - dt * 3.2);
     F.time.value = time % 3600; F.dt.value = dt; F.speed.value = game.visual; F.factor.value = game.factor; F.scroll.value = game.position % SCROLL_PERIOD; F.scrollDelta.value = game.position - before;
     F.runnerPrev.value.set(runnerX, game.y, 0); F.runner.value.set(game.x, game.y, 0); runnerX = game.x;
-    runner.update(game, dt); rivals.update(game, dt, time); world.update(game.track, game.position, game.factor, time); chase.update(game, dt, reduced); syncSun(); sound.update(game); hud.update(dt);
+    runner.update(game, dt); rivals.update(game, dt, time); world.update(game.track, game.position, game.factor, time, game.visual); chase.update(game, dt, reduced); syncSun(); sound.update(game); hud.update(dt);
   };
 
   // --- input
@@ -73,14 +84,15 @@ async function start(): Promise<void> {
   const mute = $('mute') as HTMLButtonElement; mute.addEventListener('click', () => { sound.setMuted(!sound.muted); mute.textContent = sound.muted ? 'Som desligado' : 'Som ligado'; mute.setAttribute('aria-pressed', String(sound.muted)); mute.blur(); });
   addEventListener('resize', resize); const save = () => { if (!manual) store.set(SAVE, JSON.stringify(game.save())); }; setInterval(save, 5000); addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
-  let frames = 0; applyQuality(quality); syncSun(true); step(1 / 60); pipeline.render(1 / 60);
+  const fase = params.get('fase'); if (isPhase(fase)) { game.unlocked.add(fase); game.setPhase(fase); game.drain(); } if (game.phase !== 'laguna') { $('load-text').textContent = `Descendo o ${phaseOf(game.phase).name}`; await prepare(game.phase); }
+  let frames = 0; enter(); applyQuality(quality); syncSun(true); step(1 / 60); pipeline.render(1 / 60);
   const backend = (renderer.backend as N).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
   if (manual) { // deterministic driver for captures and tests
-    document.body.classList.add('shot'); Object.assign(window, { wr: { game, chase, F, rivals, timer, world, scene, pipeline, renderer, backend, syncSun, hud, setQuality: applyQuality, mach: () => { shock = 0; vapor = 1.7; }, sim: (n: number, dt = 1 / 60) => { for (let i = 0; i < n; i++) step(dt); }, frame: async (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) { step(dt); pipeline.render(dt); await new Promise(requestAnimationFrame); } } } }); $('load').remove(); return;
+    document.body.classList.add('shot'); Object.assign(window, { wr: { game, chase, F, rivals, timer, world, scene, pipeline, renderer, backend, syncSun, hud, setQuality: applyQuality, travel, rowLooks: (r: Parameters<World['looks']>[0]) => world.looks(r), mach: () => { shock = 0; vapor = 1.7; }, sim: (n: number, dt = 1 / 60) => { for (let i = 0; i < n; i++) step(dt); }, frame: async (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) { step(dt); pipeline.render(dt); await new Promise(requestAnimationFrame); } } } }); $('load').remove(); return;
   }
   let last = performance.now(), shown = 0;
   renderer.setAnimationLoop((now: number) => {
-    const ms = now - last; last = now; const dt = Math.min(ms / 1000, 0.05); if (dt <= 0) return; step(dt); pipeline.render(dt); if (ms < 250 && dyn.update(ms)) resize();
+    const ms = now - last; last = now; const dt = Math.min(ms / 1000, 0.05); if (dt <= 0 || paused) return; step(dt); pipeline.render(dt); if (ms < 250 && dyn.update(ms)) resize();
     if (timer.active && ++frames % 60 === 0) { const r = timer.report(60), total = Object.values(r).reduce((a, b) => a + b, 0); hud.setDebug([`${backend}  ${(1000 / ms).toFixed(0)} fps  escala ${(renderer.getPixelRatio()).toFixed(2)}`, `GPU ${total.toFixed(2)} ms  instâncias ${world.stats.instances}`, ...Object.entries(r).map(([k, v]) => `${v.toFixed(2).padStart(6)}  ${k}`)].join('\n')); timer.reset(); }
     if (++shown === 3) { $('load').classList.add('off'); setTimeout(() => $('load').remove(), 800); }
   });

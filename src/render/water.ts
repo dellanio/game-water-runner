@@ -1,6 +1,6 @@
 import { Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry } from 'three/webgpu';
 import { Break, Fn, If, Loop, abs, cameraFar, cameraNear, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, dot, exp, float, getScreenPosition, interleavedGradientNoise, max, min, mix, normalize, perspectiveDepthToViewZ, positionView, positionWorld, pow, reflect, saturate, screenCoordinate, screenUV, smoothstep, sqrt, texture, transformNormalToView, vec2, vec3, vec4, viewportDepthTexture, viewportSharedTexture } from './tsl.ts';
-import { F, SCROLL_PERIOD, trackPosition, type N } from './frame.ts';
+import { B, F, SCROLL_PERIOD, trackPosition, type N } from './frame.ts';
 import type { Atmosphere } from './atmosphere.ts';
 import type { Textures } from './materials.ts';
 import type { Quality } from './quality.ts';
@@ -44,11 +44,11 @@ export function createWater(t: Textures, sky: Atmosphere, q: Quality, occlusion:
     const straight = viewZAt(screenUV).toVar(), gap = max(wz.sub(straight), 0), off = N3.xz.mul(vec2(0.32, 0.18)).mul(min(gap, 1.4)).div(max(wz.negate(), 1)).mul(1.6);
     const uvR = clamp(screenUV.add(off), 0.001, 0.999).toVar(), zR = viewZAt(uvR).toVar();
     If(zR.greaterThan(wz.sub(0.02)), () => { uvR.assign(screenUV); zR.assign(straight); });
-    const path = max(wz.sub(zR), 0).mul(rayScale).min(60).toVar(), absorb = exp(path.mul(vec3(-1.05, -0.085, -0.06))), sunC = F.sunColor as N, skyC = F.skyColor as N;
-    const shallow = vec3(0.03, 0.5, 0.47), deep = vec3(0.006, 0.17, 0.33), inscatter = mix(shallow, deep, smoothstep(2, 26, path)).mul(sunC.mul(sunUp).mul(0.17).add(skyC.mul(0.3)));
+    const path = max(wz.sub(zR), 0).mul(rayScale).min(60).toVar(), absorb = exp(path.mul(B.absorb)), sunC = F.sunColor as N, skyC = F.skyColor as N;
+    const inscatter = mix(B.shallow, B.deep, smoothstep(2, 26, path)).mul(sunC.mul(sunUp).mul(0.17).add(skyC.mul(0.3)));
     const body = colorAt(uvR).mul(absorb).add(inscatter.mul(float(1).sub(exp(path.mul(-0.34))))).toVar();
     // light through wave crests
-    body.addAssign(vec3(0.02, 0.3, 0.26).mul(sunC).mul(pow(saturate(dot(V, (F.sunDir as N).negate().add(N3.mul(0.35)))), 4)).mul(0.25));
+    body.addAssign((B.crest as N).mul(sunC).mul(pow(saturate(dot(V, (F.sunDir as N).negate().add(N3.mul(0.35)))), 4)).mul(0.25));
     // --- reflection: SSR with sky fallback
     const R0 = reflect(V.negate(), N3), R = normalize(vec3(R0.x, abs(R0.y).add(0.015), R0.z)).toVar(), clear = sky.sky(R), refl: N = sky.clouds(R, clear).toVar();
     if (q.ssrSteps > 0) {

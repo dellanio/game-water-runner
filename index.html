@@ -8,7 +8,7 @@
 <body>
   <canvas id="view" aria-label="WaterRunner"></canvas>
   <main id="hud">
-    <section id="tl"><span class="label">distância</span><b id="distance">0 m</b></section>
+    <section id="tl"><span class="label">distância</span><b id="distance">0 m</b><nav id="phases" aria-label="Fases"></nav></section>
     <section id="tr"><span class="label">próximo marco</span><b id="next-name"></b><span id="next-speed"></span><div class="bar"><div id="next-bar"></div></div></section>
     <div id="toast" role="status"></div>
     <section id="left"><div id="wallet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c4 6 7 9 7 13a7 7 0 0 1-14 0c0-4 3-7 7-13z"/></svg><b id="drops">0</b><span id="rate"></span><span id="echoes"></span></div><div id="upgrades"></div><button id="prestige" type="button" hidden>Eco Sônico <b id="prestige-gain"></b><span>recomeça mais forte</span></button></section>
@@ -17,6 +17,7 @@
     <p id="help"><kbd>←</kbd> <kbd>→</kbd> faixa <kbd>espaço</kbd> pular <kbd>1</kbd>–<kbd>4</kbd> melhorar <kbd>P</kbd> desempenho</p>
     <pre id="debug" hidden></pre>
   </main>
+  <div id="curtain" aria-hidden="true"><b id="curtain-name"></b></div>
   <div id="load"><h1>WaterRunner</h1><div class="bar"><div id="load-bar"></div></div><p id="load-text">Enchendo a laguna</p></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
