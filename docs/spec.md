@@ -50,6 +50,7 @@ Resolução dinâmica: escala 0,6 a 1,0 com histerese, alvo 60 fps.
 - **Origem flutuante contínua:** o corredor fica em z = 0 e o mundo passa por ele. A distância real é `double` na simulação e nunca chega à GPU; ruídos e ondas usam o deslocamento módulo o período do ladrilho.
 - **Velocidade visual ≠ velocidade real.** 1:1 até 40 m/s, logarítmica depois (Mach 1 real ≈ 126 m/s visuais). Sem isso, a Mach 1 um obstáculo com 2 s de aviso estaria a 686 m e teria poucos pixels. HUD, moeda e marcos usam a velocidade real.
 - Obstáculos são espaçados **em tempo**, não em metros, e sempre há uma faixa livre.
+- **Efeito nunca esconde rival:** quando um rival corre à direita, a asa desse lado se dobra. O centro da tela fica livre de linhas de velocidade.
 - Chunks procedurais determinísticos por semente, instancing, 3 LODs.
 
 ## 6. Economia
@@ -84,4 +85,5 @@ Resolução dinâmica: escala 0,6 a 1,0 com histerese, alvo 60 fps.
 ## 7. Verificação
 - Vitest: economia, formatação, origem flutuante, justiça dos obstáculos.
 - `npm run shots`: Chromium headless, WebGPU e WebGL2, capturas determinísticas e tempo de GPU por passe.
-- **Limite conhecido:** o ambiente de desenvolvimento não tem GPU. Os tempos saem de um rasterizador por software: mostram a proporção entre passes, **não** provam 60 fps.
+- **Limite conhecido:** o ambiente de desenvolvimento não tem GPU. Os tempos saem de um rasterizador por software: mostram a proporção entre passes, **não** provam 60 fps. Medir numa GPU intermediária é o critério de aceite pendente da slice.
+- **HDRI pequeno:** 512×256. Serve para iluminação, não para reflexo nítido; o céu procedural faz esse papel.
