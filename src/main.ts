@@ -10,10 +10,11 @@ import { Reflection } from './render/reflection.ts';
 import { Sun } from './render/shadows.ts';
 import { Impacts, createSpray } from './render/spray.ts';
 import { PassTimer } from './render/timing.ts';
+import { Trail } from './render/wake.ts';
 import { createWater } from './render/water.ts';
 import { UPGRADES } from './sim/economy.ts';
 import { Game } from './sim/game.ts';
-import type { RowKind } from './sim/track.ts';
+import { EDGE, type RowKind } from './sim/track.ts';
 import { formatNumber } from './sim/format.ts';
 import { PHASES, isPhase, phaseOf, type PhaseId } from './sim/phases.ts';
 import { Hud } from './ui/hud.ts';
@@ -36,13 +37,13 @@ async function start(): Promise<void> {
 
   const qp = params.get('q'), sq = store.get('waterrunner.q'); let quality: QualityId = isQuality(qp) ? qp : isQuality(sq) ? sq : matchMedia('(pointer: coarse)').matches ? 'low' : 'high', water: ReturnType<typeof createWater> | null = null, spray: ReturnType<typeof createSpray> | null = null, mirror: Reflection | null = null;
   const draw = (dt: number): void => { camera.updateMatrixWorld(); sun.freeze(true); mirror?.render(renderer, scene, camera); sun.freeze(false); pipeline.render(dt); };
-  const resize = () => { const q = QUALITY[quality], w = innerWidth, h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * q.scale * dyn.scale); renderer.setSize(w, h, false); chase.resize(w, h); };
+  const resize = () => { const q = QUALITY[quality], w = innerWidth, h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * q.scale * dyn.scale); renderer.setSize(w, h, false); chase.resize(w, h); chase.share = w > 760 ? Math.min(0.66, Math.max(0.5, 1 - 760 / w)) : 0.62; /* beside the panel, not behind it */ };
   const applyQuality = (id: QualityId) => {
     quality = id; const q = QUALITY[id]; sun.configure(q); pipeline.prepare(q); if (water) { scene.remove(water.main, water.pre); water.dispose(); } if (spray) scene.remove(spray);
     mirror?.dispose(); mirror = new Reflection(q.mirror); water = createWater(assets.textures, air, mirror, pipeline.occlusion); spray = createSpray(assets.textures, q.particles); scene.add(water.main, water.pre, spray); pipeline.build(q); world.lodBias = q.lodBias; resize();
   };
 
-  const color = new Color(); let time = 0, runnerX = 0, shock = 9, vapor = 0;
+  const color = new Color(); let time = 0, runnerX = 0, trail = new Trail(), shock = 9, vapor = 0;
   const syncSun = (force = false) => {
     // the sun stays low and ahead, drifting from one bank to the other
     const a = game.sun, [mean, swing, wide] = LOOKS[game.phase].sun, el = (mean + swing * Math.sin(a)) * (Math.PI / 180), az = -Math.PI / 2 + wide * (Math.PI / 180) * Math.cos(a); F.sunDir.value.set(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
@@ -64,9 +65,9 @@ async function start(): Promise<void> {
 
   // --- hints: each obstacle explains itself until it has been beaten once
   const coarse = matchMedia('(pointer: coarse)').matches, key = (k: string, t: string): string => (coarse ? t : k), learned = new Set<string>((manual ? '' : store.get('waterrunner.dicas') ?? '').split(',').filter(Boolean));
-  const HINTS: Record<RowKind | 'buy', string> = { buy: `${key('Tecla 1', 'Toque em Passada')}: gaste gotas para correr mais rápido`, rocks: `${key('← →', 'Deslize para o lado')}: troque de faixa`, reef: `${key('Espaço', 'Deslize para cima')}: pule`, low: `${key('↓', 'Deslize para baixo')}: passe por baixo`, mover: 'Atravessando: vá para onde ele já passou', ramp: 'Entre na rampa para voar', portal: 'Passe dentro do portal: gotas e impulso', fall: 'Pedra caindo: saia da faixa marcada' };
+  const HINTS: Record<RowKind | 'buy', string> = { buy: `${key('Tecla 1', 'Toque em Passada')}: gaste gotas para correr mais rápido`, rocks: `${key('Segure ← →', 'Arraste o dedo')}: surfe para o lado livre`, reef: `${key('Espaço', 'Deslize para cima')}: pule`, low: `${key('↓', 'Deslize para baixo')}: passe por baixo`, mover: 'Atravessando: vá para onde ele já passou', ramp: 'Entre na rampa para voar', portal: 'Passe dentro do portal: gotas e impulso', fall: 'Pedra caindo: saia de cima do alvo' };
   const learn = (k: string): void => { if (!learned.has(k)) { learned.add(k); if (!manual) store.set('waterrunner.dicas', [...learned].join(',')); } };
-  const POWERS = { ima: ['Ímã', 'Puxa as gotas de todas as faixas'], escudo: ['Escudo', 'Aguenta uma batida'], dobro: ['Gotas em dobro', 'Tudo vale duas vezes'] } as const;
+  const POWERS = { ima: ['Ímã', 'Puxa as gotas do rio inteiro'], escudo: ['Escudo', 'Aguenta uma batida'], dobro: ['Gotas em dobro', 'Tudo vale duas vezes'] } as const;
   world.onImpact = (x, at) => { impacts.add(x, at, 3.4); sound.boulder(); chase.punch(0.14); };
 
   const step = (dt: number) => {
@@ -83,19 +84,33 @@ async function start(): Promise<void> {
     }
     shock += dt; vapor = Math.max(0, vapor - dt * 0.42); const m = game.mach, trans = m > 0.86 && m < 1 ? ((m - 0.86) / 0.14) * 0.75 : 0; F.shock.value = shock; F.vapor.value = Math.min(1, Math.max(vapor, trans)); pipeline.flash.value = Math.max(0, pipeline.flash.value - dt * 3.2);
     F.time.value = time % 3600; F.dt.value = dt; F.speed.value = game.visual; F.factor.value = game.factor; F.scroll.value = game.position % SCROLL_PERIOD; F.scrollDelta.value = game.position - before;
-    F.runnerPrev.value.set(runnerX, game.y, 0); F.runner.value.set(game.x, game.y, 0); runnerX = game.x;
-    runner.update(game, dt); rivals.update(game, dt, time); world.update(game, time); impacts.update(game.position, dt); chase.update(game, dt, reduced, world.over); syncSun(); sound.update(game); hud.update(dt); if (game.levels.stride > 0) learn('buy');
+    F.runnerPrev.value.set(runnerX, game.y, 0); F.runner.value.set(game.x, game.y, 0); runnerX = game.x; F.carve.value = game.carve; trail.update(game.position, game.x);
+    runner.update(game, dt); rivals.update(game, dt, time, (z) => chase.at(0.74, z)); world.update(game, time); impacts.update(game.position, dt); chase.update(game, dt, reduced, world.over); syncSun(); sound.update(game); hud.update(dt); hud.under(innerWidth > 760 && (chase.where(game.x) + 1) * innerWidth / 2 < 372); if (game.levels.stride > 0) learn('buy');
     const ahead = game.track.rows.find((r) => !r.done), soon = ahead && (ahead.at - game.position) / Math.max(game.visual, 1) < 2.7 && !learned.has(ahead.kind); hud.hint(soon ? HINTS[ahead.kind] : !learned.has('buy') && game.drops >= game.costOf('stride') ? HINTS.buy : '');
   };
 
   // --- input
   const gesture = () => { sound.unlock(); $('help').classList.add('off'); };
+  // hold to surf: the last key pressed wins, letting go of both lets her glide straight
+  const SIDE: Record<string, -1 | 1> = { arrowleft: -1, a: -1, arrowright: 1, d: 1 }; let held: (-1 | 1)[] = [];
+  addEventListener('keyup', (e) => { const d = SIDE[e.key.toLowerCase()]; if (d) { held = held.filter((o) => o !== d); game.steer(held[held.length - 1] ?? 0); } });
+  addEventListener('blur', () => { if (held.length) { held = []; game.steer(0); } });
   addEventListener('keydown', (e) => {
-    if ((e.target as HTMLElement).tagName === 'SELECT') return; const k = e.key.toLowerCase(); if (k !== 'p') gesture(); if (e.repeat) return;
-    if (k === 'arrowleft' || k === 'a') game.steer(-1); else if (k === 'arrowright' || k === 'd') game.steer(1); else if (k === ' ' || k === 'arrowup' || k === 'w') { if ((e.target as HTMLElement).tagName !== 'BUTTON' || k !== ' ') { game.jump(); e.preventDefault(); } } else if (k === 'arrowdown' || k === 's') { game.slide(); e.preventDefault(); } else if (k >= '1' && k <= '4') buy(+k - 1); else if (k === 'p') { timer.active = !timer.active; timer.reset(); frames = 0; hud.setDebug(''); }
+    if ((e.target as HTMLElement).tagName === 'SELECT') return; const k = e.key.toLowerCase(); if (k !== 'p') gesture();
+    if (SIDE[k]) { if (held[held.length - 1] !== SIDE[k]) { held = held.filter((d) => d !== SIDE[k]); held.push(SIDE[k]); game.steer(SIDE[k]); } return; } if (e.repeat) return;
+    if (k === ' ' || k === 'arrowup' || k === 'w') { if ((e.target as HTMLElement).tagName !== 'BUTTON' || k !== ' ') { game.jump(); e.preventDefault(); } } else if (k === 'arrowdown' || k === 's') { game.slide(); e.preventDefault(); } else if (k >= '1' && k <= '4') buy(+k - 1); else if (k === 'p') { timer.active = !timer.active; timer.reset(); frames = 0; hud.setDebug(''); }
   });
-  let touch: { x: number; y: number } | null = null; canvas.addEventListener('pointerdown', (e) => { gesture(); touch = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); /* a swipe may end over the panels */ });
-  canvas.addEventListener('pointerup', (e) => { if (!touch) return; const dx = e.clientX - touch.x, dy = e.clientY - touch.y; touch = null; if (Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(dx)) { if (dy < 0) game.jump(); else game.slide(); } else if (Math.abs(dx) > 24) game.steer(dx > 0 ? 1 : -1); else game.steer(e.clientX > innerWidth / 2 ? 1 : -1); });
+  // finger or mouse: she follows the drag from wherever it starts; a quick flick up or down jumps or slides without letting go; a tap steps aside
+  let drag: { id: number; x: number; from: number; fx: number; fy: number; ft: number; t: number; moved: boolean; flick: boolean } | null = null; const lift = (e: PointerEvent): void => { if (drag?.id === e.pointerId) drag = null; };
+  canvas.addEventListener('pointerdown', (e) => { gesture(); if (drag) return; drag = { id: e.pointerId, x: e.clientX, from: game.x, fx: e.clientX, fy: e.clientY, ft: e.timeStamp, t: e.timeStamp, moved: false, flick: false }; canvas.setPointerCapture(e.pointerId); /* a drag may end over the panels */ });
+  canvas.addEventListener('pointermove', (e) => {
+    const d = drag; if (!d || d.id !== e.pointerId) return; const dx = e.clientX - d.fx, dy = e.clientY - d.fy;
+    if (Math.abs(dy) > 34 && Math.abs(dy) > Math.abs(dx) * 1.2) { if (!d.flick) { if (dy < 0) game.jump(); else game.slide(); } d.flick = d.moved = true; d.fx = e.clientX; d.fy = e.clientY; d.ft = e.timeStamp; return; }
+    if (e.timeStamp - d.ft > 140) { d.fx = e.clientX; d.fy = e.clientY; d.ft = e.timeStamp; d.flick = false; }
+    if (!d.moved && Math.abs(e.clientX - d.x) < 8) return; if (!d.moved) { d.moved = true; d.from = game.x; d.x = e.clientX; }
+    const gain = (2 * EDGE) / (innerWidth * (innerWidth > 760 ? 0.45 : 0.7)), to = d.from + (e.clientX - d.x) * gain; game.head(to); if (Math.abs(to) > EDGE) { d.from = Math.sign(to) * EDGE; d.x = e.clientX; } // past the bank: turning back answers at once
+  });
+  canvas.addEventListener('pointerup', (e) => { if (drag?.id === e.pointerId && !drag.moved && e.timeStamp - drag.t < 300) game.nudge(e.clientX > innerWidth / 2 ? 1 : -1); lift(e); }); canvas.addEventListener('pointercancel', lift);
   const sel = $('quality') as HTMLSelectElement; sel.value = quality; sel.addEventListener('change', () => { if (isQuality(sel.value)) { store.set('waterrunner.q', sel.value); dyn.scale = 1; applyQuality(sel.value); } sel.blur(); });
   const mute = $('mute') as HTMLButtonElement; mute.addEventListener('click', () => { sound.setMuted(!sound.muted); mute.textContent = sound.muted ? 'Som desligado' : 'Som ligado'; mute.setAttribute('aria-pressed', String(sound.muted)); mute.blur(); });
   addEventListener('resize', resize); const save = () => { if (!manual) store.set(SAVE, JSON.stringify(game.save())); }; setInterval(save, 5000); addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });

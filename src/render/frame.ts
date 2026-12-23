@@ -16,6 +16,7 @@ export const F = {
   speed: uniform(1.4), factor: uniform(0),
   sunDir: uniform(new Vector3(0.3, 0.6, -0.5).normalize()), sunColor: uniform(new Color(4, 3.7, 3.2)), skyColor: uniform(new Color(0.5, 0.7, 1)),
   runner: uniform(new Vector3()), runnerPrev: uniform(new Vector3()),
+  /** Carving, -1 to 1 (positive: turning right, so the wave rises on the left); and the curve she left on the water: x(z) - x(0) = z (a + z (b + z c)). */ carve: uniform(0), path: uniform(new Vector3()),
   /** 1 while a rival runs on the right: that wing folds down so it never hides them. */ rival: uniform(0),
   /** 0 while the mirror renders, so the sun disc is not counted twice. */ disc: uniform(1),
   /** 1 when temporal anti-aliasing can resolve hashed transparency. */ hashed: uniform(1),

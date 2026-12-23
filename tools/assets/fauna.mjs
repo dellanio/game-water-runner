@@ -31,19 +31,19 @@ export function onca() {
   return mesh({ min: V(-0.27, -0.02, -1.0), max: V(0.27, 1.2, 1.26), res: 0.0095, slack: 0.04, ...compose(p, Object.keys(cheetahBones)) });
 }
 
-/** Sucuri: lies across the three lanes along X, 12 m long. */
-export const sucuriPath = Array.from({ length: 27 }, (_, i) => { const x = -6.3 + i * 0.44, t = i / 26, r = 0.29 * smooth(0, 0.34, t) * (1 - 0.52 * smooth(0.8, 1, t)) + 0.035; return [x, 0.1 + 0.13 * Math.sin(x * 1.9 + 0.6), 0.55 * Math.sin(x * 0.95), r]; });
+/** Sucuri: lies across the whole run along X, 17 m long. */
+export const sucuriPath = Array.from({ length: 39 }, (_, i) => { const x = -8.9 + i * 0.44, t = i / 38, r = 0.29 * smooth(0, 0.34, t) * (1 - 0.52 * smooth(0.8, 1, t)) + 0.035; return [x, 0.1 + 0.13 * Math.sin(x * 1.9 + 0.6), 0.55 * Math.sin(x * 0.95), r]; });
 export function sucuri() {
   const olive = hex(0x7c7d33), back = hex(0x4e5a26), dark = hex(0x12150a), yellow = hex(0xd9b03c), cream = hex(0xe5d79a);
   const zc = (x) => 0.55 * Math.sin(x * 0.95), yc = (x) => 0.1 + 0.13 * Math.sin(x * 1.9 + 0.6), skin = (x, y, z, n) => {
     const a = Math.atan2(z - zc(x), y - yc(x)), s = x / 0.5; let c = mix3(mix3(back, olive, smooth(0.2, 1.1, Math.abs(a))), cream, smooth(1.55, 2.2, Math.abs(a))); const blot = (sx, ax, rx, ra) => { const u = ((s + sx) % 1 + 1) % 1 - 0.5; return Math.hypot(u / rx, (a - ax) / ra) + noise(x * 9, y * 9, z * 9) * 0.16; };
     const top = Math.min(blot(0, 0.42, 0.34, 0.42), blot(0.5, -0.42, 0.34, 0.42)); if (top < 1) c = dark; const sd = Math.min(blot(0.25, 1.42, 0.24, 0.3), blot(0.75, -1.42, 0.24, 0.3)); if (sd < 1.1) c = sd < 0.6 ? yellow : dark; const sc = Math.sin(x * 105 + a * 26) * Math.sin(x * 105 - a * 26); return tone(c, 0.86 + 0.2 * sc);
   };
-  const { p, put } = kit({ rough: 0.3 }), hx = 5.35, last = sucuriPath.at(-1), H = (x, y, z) => V(hx + x, y, last[2] + z), headP = (x, y, z, n) => { const zz = z - last[2]; if (Math.abs(y - 0.905 + (x - hx) * -0.02) < 0.006 && zz > 0.3) return dark; if (n[1] > 0.55 && Math.abs(x - hx) < 0.055) return tone(back, 0.8); return y < 0.9 ? cream : tone(olive, fur(x, y, z, 60)); };
+  const { p, put } = kit({ rough: 0.3 }), hx = 8.03, last = sucuriPath.at(-1), H = (x, y, z) => V(hx + x, y, last[2] + z), headP = (x, y, z, n) => { const zz = z - last[2]; if (Math.abs(y - 0.905 + (x - hx) * -0.02) < 0.006 && zz > 0.3) return dark; if (n[1] > 0.55 && Math.abs(x - hx) < 0.055) return tone(back, 0.8); return y < 0.9 ? cream : tone(olive, fur(x, y, z, 60)); };
   put(tube(sucuriPath, 3), skin, { k: 0.05 }); put(tube([[last[0], last[1], last[2], 0.165], [hx, 0.36, last[2] + 0.02, 0.15], [hx + 0.05, 0.66, last[2] + 0.06, 0.125], [hx, 0.88, last[2] + 0.14, 0.105]], 4), (x, y, z, n) => mix3(tone(olive, fur(x, y, z, 40)), n[2] > 0.3 ? cream : dark, n[2] > 0.3 ? smooth(0.3, 0.8, n[2]) : cell(x * 7, y * 5, z * 7)[0] < 0.36 ? 1 : 0), { k: 0.1 });
   put(ellipsoid(H(0, 0.925, 0.3), V(0.115, 0.07, 0.17)), headP, { k: 0.06 }); put(ellipsoid(H(0, 0.905, 0.47), V(0.072, 0.048, 0.12)), headP, { k: 0.06 });
   pair((s) => { put(ellipsoid(H(s * 0.066, 0.968, 0.42), V(0.022, 0.022, 0.024)), (x, y, z) => (Math.abs(z - last[2] - 0.425) < 0.005 ? eyeC : hex(0xc98f28)), { k: 0.004, priority: 0.006, rough: 0.08 }); put(tube([[hx, 0.898, last[2] + 0.56, 0.007], [hx + s * 0.006, 0.89, last[2] + 0.67, 0.006], [hx + s * 0.035, 0.885, last[2] + 0.74, 0.003]], 3), eyeC, { k: 0.002 }); });
-  return mesh({ min: V(-6.5, -0.42, -0.95), max: V(5.75, 1.08, 1.25), res: 0.027, slack: 0.12, ...compose(p) });
+  return mesh({ min: V(-9.1, -0.42, -0.95), max: V(8.43, 1.08, 1.25), res: 0.027, slack: 0.12, ...compose(p) });
 }
 
 /** Jacaré-açu, 4.3 m, floating with its jaws ajar towards the runner (+Z). */

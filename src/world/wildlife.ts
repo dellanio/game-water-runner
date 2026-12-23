@@ -3,7 +3,6 @@ import { faunaMaterial, type Textures } from '../render/materials.ts';
 import type { Kit } from '../render/assets.ts';
 import { hash } from '../sim/rng.ts';
 import type { PhaseId } from '../sim/phases.ts';
-import { LANE } from '../sim/track.ts';
 import { RIVERS, beachAt, groundHeight, halfWidth } from './river.ts';
 
 /** How each species moves; numbers are rest-pose metres. */
@@ -30,7 +29,7 @@ const SLOT = 34, LEAP = 2.1;
 export class Wildlife {
   readonly group = new Group(); private pool = new Map<string, { all: Mesh[]; used: number }>(); /** Highest point of a boulder, set by the world: lizards bask on top. */ perch: ((slot: number, side: number) => { x: number; y: number; at: number } | null) | null = null; count = 0;
   constructor(kit: Kit, t: Textures, private phase: PhaseId) {
-    const mats = MATERIALS(t); for (const [k, m] of kit.animals) { const n = k === 'asabranca' ? 9 : k === 'capivara' || k === 'bode' ? 12 : 8; this.pool.set(k, { used: 0, all: Array.from({ length: n }, (_, i) => { const c = new Mesh(m.geometry, mats[k]); c.name = k; c.frustumCulled = true; c.castShadow = c.receiveShadow = true; c.visible = false; c.userData.beat = i * 2.37 + k.length; this.group.add(c); return c; }) }); }
+    const mats = MATERIALS(t); for (const [k, m] of kit.animals) { const n = k === 'asabranca' ? 9 : k === 'capivara' || k === 'bode' ? 12 : k === 'jacare' ? 28 : 8; /* an obstacle must never run out */ this.pool.set(k, { used: 0, all: Array.from({ length: n }, (_, i) => { const c = new Mesh(m.geometry, mats[k]); c.name = k; c.frustumCulled = true; c.castShadow = c.receiveShadow = true; c.visible = false; c.userData.beat = i * 2.37 + k.length; this.group.add(c); return c; }) }); }
     // animated vertices leave the rest-pose bounds
     for (const p of this.pool.values()) { const g = p.all[0].geometry; g.computeBoundingSphere(); g.boundingSphere!.radius *= 1.4; }
   }
@@ -47,13 +46,13 @@ export class Wildlife {
     FLOCKS[this.phase].forEach((f, j) => { // birds fly the same way, a little slower than the runner, and loop back ahead
       const span = 170, travel = time * (3 + 0) + position * (1 - f.speed) + j * 47, lead = -span + 22 + (travel % span), trip = Math.floor(travel / span), cx = f.x * (hash(5, trip, j) < 0.3 ? -1 : 1) + Math.sin(time * 0.31 + j * 2 + trip) * f.sway; for (let i = 0; i < f.count; i++) { const w = i % 2 ? 1 : -1, d = Math.ceil(i / 2), m = this.take(f.kind, cx + w * d * f.spread + Math.sin(time * 0.9 + i * 2) * 0.35, f.y + Math.sin(time * 0.8 + i * 1.7) * 0.45 + d * 0.25, lead + d * f.spread * 0.9 + Math.sin(time * 0.6 + i) * 0.5, f.scale); if (m) { const v = Math.cos(time * 0.31 + j * 2 + trip) * f.sway * 0.31; m.rotation.set(0, -v * 0.13, -v * 0.13 + Math.sin(time + i) * 0.06); } }
     });
-    for (let j = 0; j < 3; j++) { // boto or dourado: a clean arc beside the lanes, never across them
+    for (let j = 0; j < 3; j++) { // boto or dourado: a clean arc beside the run, never across it
       const boto = this.phase === 'amazonia', t = time / LEAP + j * 0.37, n = Math.floor(t), u = (t - n) * LEAP, h = (q: number) => hash(17 + j, n, q); if (h(1) < 0.35) continue; const side = h(2) < 0.5 ? -1 : 1, v0 = boto ? 5.4 : 5, y = -0.75 + v0 * u - 4.6 * u * u; if (y < -1.6) continue;
-      const m = this.take(boto ? 'boto' : 'dourado', side * (7.2 + h(3) * 4.5), y, -17 - h(4) * 16 + u * Math.min(9, visual * 0.3), boto ? 1 : this.phase === 'laguna' ? 0.9 : 1.5); if (m) m.rotation.set(Math.atan2(v0 - 9.2 * u, 6.5), side * 0.25, side * 0.15);
+      const m = this.take(boto ? 'boto' : 'dourado', side * (10 + h(3) * 4), y, -17 - h(4) * 16 + u * Math.min(9, visual * 0.3), boto ? 1 : this.phase === 'laguna' ? 0.9 : 1.5); if (m) m.rotation.set(Math.atan2(v0 - 9.2 * u, 6.5), side * 0.25, side * 0.15);
     }
   }
   end(): void { this.count = 0; for (const p of this.pool.values()) { p.all.forEach((m, i) => { m.visible = i < p.used; }); this.count += p.used; } }
-  /** The anaconda spans all three lanes; the caiman takes one. */
+  /** The anaconda spans the whole run; the caiman lies askew, so it closes one slot. */
   sucuri(z: number, flip: boolean): void { const m = this.take('sucuri', flip ? -0.1 : 0.1, 0, z, 1, flip ? Math.PI : 0); if (m) m.position.y = 0.08; }
-  jacare(lane: number, z: number): void { this.take('jacare', lane * LANE, 0.06, z, 1.3, 0); }
+  jacare(x: number, z: number, yaw: number): void { this.take('jacare', x, 0.06, z, 1.3, yaw); }
 }

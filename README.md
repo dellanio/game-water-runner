@@ -16,7 +16,7 @@ Usa WebGPU e cai para WebGL2 sozinho.
 
 | Controle | Ação |
 |---|---|
-| ← → ou A D (toque: lados da tela) | trocar de faixa |
+| segurar ← → ou A D (toque ou mouse: arrastar para o lado) | surfar de uma margem à outra |
 | espaço, ↑ ou W (toque: deslizar para cima) | pular a barreira baixa |
 | ↓ ou S (toque: deslizar para baixo) | deslizar por baixo; no ar, cair logo |
 | 1 a 4 | comprar melhoria |

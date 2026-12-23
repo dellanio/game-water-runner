@@ -36,7 +36,7 @@ Espuma e respingo são **simulados e assados** (`tools/assets/splash.mjs`): um f
 6. **Cena HDR**: opacos → água → spray e VFX. A água lê cor e profundidade já desenhadas (refração, absorção) e consulta o espelho no raio refletido de cada onda, com o panorama do céu fora da tela.
 7. **TAA** (jitter, reprojeção, clamp de histórico); SMAA no Low.
 8. **Motion blur** por velocidade, com teto de comprimento.
-9. **Bruma** em meia resolução (Medium+): raymarching de uma camada rasteira, recortada em feixes pelo que cobre o sol; mais fraca sobre as faixas. **Bloom** mip-chain de baixa intensidade.
+9. **Bruma** em meia resolução (Medium+): raymarching de uma camada rasteira, recortada em feixes pelo que cobre o sol; mais fraca sobre a pista. **Bloom** mip-chain de baixa intensidade.
 10. **Auto exposição → AgX → LUT 32³ → vinheta**; aberração, grão e linhas radiais só em alta velocidade.
 
 | | Low | Medium | High | Ultra |
@@ -55,7 +55,7 @@ Resolução dinâmica: escala 0,6 a 1,0 com histerese, alvo 60 fps.
 ## 5. Mundo e precisão
 - **Origem flutuante contínua:** o corredor fica em z = 0 e o mundo passa por ele. A distância real é `double` na simulação e nunca chega à GPU; ruídos e ondas usam o deslocamento módulo o período do ladrilho.
 - **Velocidade visual ≠ velocidade real.** 1:1 até 40 m/s, logarítmica depois (Mach 1 real ≈ 126 m/s visuais). Sem isso, a Mach 1 um obstáculo com 2 s de aviso estaria a 686 m e teria poucos pixels. HUD, moeda e marcos usam a velocidade real.
-- Obstáculos são espaçados **em tempo**, não em metros, e sempre há uma faixa livre.
+- Obstáculos são espaçados **em tempo**, não em metros, e sempre há uma passagem livre a no máximo dois obstáculos (6,8 m) da anterior.
 - **Efeito nunca esconde rival:** quando um rival corre à direita, a asa desse lado se dobra. O centro da tela fica livre de linhas de velocidade.
 - Chunks procedurais determinísticos por semente, instancing, 3 LODs.
 
@@ -68,20 +68,28 @@ Resolução dinâmica: escala 0,6 a 1,0 com histerese, alvo 60 fps.
 
 O perfil de cada rio (largura, praia, profundidade, morros) é a mesma função na CPU e na GPU: `src/world/river.ts`.
 
+### Surfe
+Não há faixas para o jogador. A pista tem 14,8 m de margem a margem e o corredor para em qualquer ponto dela; só os obstáculos ocupam cinco posições fixas, a 3,4 m uma da outra.
+- **Teclado:** segurar ← ou → abre a curva; soltar deixa deslizar até parar. **Dedo ou mouse:** ela segue o arrasto; um puxão para cima ou para baixo pula ou desliza sem soltar; um toque anda uma posição.
+- A velocidade lateral vai de 4,6 m/s (andando) a 11,6 m/s. Entrada e velocidade são suavizadas em série, e a margem freia aos poucos: nunca há degrau nem parada seca (`surf()` em `src/sim/game.ts`, com teste).
+- **Colisão** pela distância real até o obstáculo (`clearance()` em `src/sim/track.ts`). Dois obstáculos vizinhos fecham o vão entre eles.
+- **Uma variável, `carve` (−1 a 1), move tudo junto:** o corpo inclina e agacha com os pés presos à água por cinemática inversa, a câmera rola 3°, a onda sobe do lado de fora e o som da borda aumenta.
+- **Onda da curva:** parede com face de vidro atravessada pelo sol, crista que quebra e respingo que sai dela. O rastro segue a curva que ela fez: um cúbico pelos últimos 7 m (`Trail` em `src/render/wake.ts`).
+
 ### Desafios
 | O que é | Como passar | Laguna | Amazonas | São Francisco |
 |---|---|---|---|---|
-| Obstáculo de faixa | trocar de faixa | rochas | tocos, jacaré | pedras, barca |
+| Obstáculo solto | contornar | rochas | tocos, jacaré | pedras, barca |
 | Barreira baixa | pular | recife | sucuri | lajedo |
 | Barreira alta | deslizar | pinheiro caído | tronco com cipós | pinguela com bandeirinhas |
 | Travessia | ir para onde ele já passou | tora à deriva | jacaré nadando | barca |
 | Rampa | entrar e voar | tablado sobre toras | tablado sobre toras | tablado sobre toras |
-| Queda | sair da faixa marcada | – | – | pedra do paredão |
+| Queda | sair de cima do alvo | – | – | pedra do paredão |
 | **Desafio do rio** (6 linhas seguidas) | sem bater, vale bônus | Corredeira de toras | Túnel de cipós | Chuva de pedras |
 
-- **Gotas douradas** desenham o caminho seguro: linha na faixa livre, arco sobre o que se pula, rasante sob o que se desliza.
+- **Gotas douradas** desenham o caminho seguro: a curva que leva de uma passagem à outra, arco sobre o que se pula, rasante sob o que se desliza.
 - **Poderes** (um a cada 9 linhas): ímã 10 s, gotas em dobro 12 s, escudo até a próxima batida.
-- **Por um triz:** trocar de faixa menos de 0,36 s antes do obstáculo paga um extra.
+- **Por um triz:** passar a menos de 75 cm do obstáculo, ou sair da frente dele no último 0,36 s, paga um extra.
 - **Missões:** uma por vez, com progresso salvo. As metas crescem a cada volta da lista.
 - Tudo é determinístico por semente (`src/sim/track.ts`) e entra aos poucos: uma novidade por vez, com a dica do comando até o jogador acertar a primeira.
 - Bater nunca encerra a corrida: custa velocidade e combo.
