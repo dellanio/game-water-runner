@@ -22,6 +22,14 @@ export class Sound {
   land(): void { this.burst(1400, 0.6, 0.36, 0.32, 'lowpass', 200); }
   hit(): void { this.burst(300, 0.5, 0.9, 0.4, 'lowpass', 60); this.tone(110, 0.4, 0.3, 0, 45); }
   portal(combo: number): void { const base = 523 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24][Math.min(combo, 10)] / 12); this.tone(base, 0.17, 0.5); this.tone(base * 1.5, 0.12, 0.6, 0.06); this.tone(base * 2, 0.09, 0.8, 0.12); }
+  /** Drops picked in a row climb a pentatonic scale. */
+  coin(n: number): void { const f = 1047 * 2 ** ([0, 2, 4, 7, 9][n % 5] / 12 + Math.min(2, Math.floor(n / 5)) * 0.5); this.tone(f, 0.07, 0.16); this.tone(f * 2, 0.035, 0.2, 0.03); }
+  power(): void { [523, 784, 1047, 1568].forEach((f, i) => this.tone(f, 0.1, 0.4, i * 0.055, f * 1.01, 'triangle')); }
+  block(): void { this.burst(1800, 2, 0.5, 0.35, 'bandpass', 500); this.tone(880, 0.2, 0.5, 0, 220, 'triangle'); }
+  near(): void { this.burst(700, 1.5, 0.3, 0.22, 'bandpass', 3200); this.tone(1319, 0.07, 0.18, 0.05); }
+  slide(): void { this.burst(2600, 0.5, 0.32, 0.6, 'bandpass', 900); }
+  launch(): void { this.burst(400, 0.7, 0.45, 0.55, 'bandpass', 3400); this.tone(196, 0.16, 0.5, 0, 784, 'triangle'); }
+  boulder(): void { this.burst(900, 0.4, 0.8, 0.7, 'lowpass', 90); this.tone(82, 0.4, 0.5, 0, 32); }
   buy(): void { this.tone(660, 0.1, 0.1); this.tone(990, 0.08, 0.14, 0.05); }
   milestone(): void { [392, 523, 659, 784].forEach((f, i) => this.tone(f, 0.14, 0.9, i * 0.09, f, 'triangle')); }
   /** Double crack plus sub-bass tail: the N-wave of a real boom. */

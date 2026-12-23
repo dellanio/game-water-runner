@@ -1,12 +1,15 @@
 import { BufferAttribute, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, PlaneGeometry, Quaternion, Vector3, type BufferGeometry, type Material } from 'three/webgpu';
 import type { Kit } from '../render/assets.ts';
-import { SCANNED, foliageMaterial, mountainMaterial, propMaterial, riverbedMaterial, scannedMaterial, type PropOptions, type Textures } from '../render/materials.ts';
+import { SCANNED, bubbleMaterial, foliageMaterial, goldMaterial, mountainMaterial, propMaterial, riverbedMaterial, scannedMaterial, targetMaterial, type PropOptions, type Textures } from '../render/materials.ts';
 import type { PhaseId } from '../sim/phases.ts';
 import { hash } from '../sim/rng.ts';
 import { RIVERS, beachAt, groundHeight, halfWidth, hill } from './river.ts';
 import { SERRA, createSerra } from './serra.ts';
 import { Wildlife } from './wildlife.ts';
-import { LANE, type Row, type Track } from '../sim/track.ts';
+import { LANE, moverX, type Coin, type Row } from '../sim/track.ts';
+import type { Game } from '../sim/game.ts';
+import { gear } from './gear.ts';
+import { LAYER_BEAUTY } from '../render/water.ts';
 
 const UP = new Vector3(0, 1, 0), CHUNK = 120, WALL = 62;
 interface Item { kind: string; at: number; x: number; y: number; sx: number; sy: number; sz: number; yaw: number }
@@ -28,7 +31,7 @@ const FLORA: Record<string, [number, number, number?]> = { sumauma: [6, 40], arv
 /** What each solid is made of: which scan, and how much of the sculpted paint survives over it. */
 const STUFF: Record<string, PropOptions> = {
   rock: { scan: 'rock', top: 'moss', cover: 0.56, paint: 0.12 }, bark: { scan: 'bark', paint: 0.35, repeats: 512 }, toco: { scan: 'bark', top: 'moss', cover: 0.5, paint: 0.3, repeats: 512 }, painted: { scan: 'bark', paint: 1, bump: 0.45, repeats: 640 },
-  stone: { scan: 'sandstone', band: 0.5, strata: 0.35, paint: 0.55 }, forest: { scan: 'moss', paint: 0.85, repeats: 128, bump: 1.6, matte: true },
+  stone: { scan: 'sandstone', band: 0.5, strata: 0.35, paint: 0.55 }, forest: { scan: 'moss', paint: 0.85, repeats: 128, bump: 1.6, matte: true }, gear: { scan: 'bark', paint: 0.55, repeats: 512 },
 };
 const stuffOf = (k: string): string => (k === 'lajedo' ? 'stone' : k === 'toco' ? 'toco' : k === 'copa' ? 'forest' : /mandacaru|xique|barca|vitoria/.test(k) ? 'painted' : 'bark');
 type Plan = [kind: string, count: number, from: number, to: number, small: number, large: number][];
@@ -46,6 +49,8 @@ export class World {
   constructor(private geos: Map<string, BufferGeometry[]>, private t: Textures, private seed = 7) {
     const rock = this.solid('rock'), radius: Record<string, number> = { rock0: 0.8, rock1: 1, rock2: 0.7, reef: 1.8, portal: 2.4, pedra0: 1.4, pedra1: 1.4, tora: 1.6 };
     for (const [k, g] of geos) { const scan = SCANNED[k as keyof typeof SCANNED], pool = new Pool([{ lods: g, material: scan ? scannedMaterial(t, t.scanned, scan) : rock }], /^(rock|pedra)/.test(k) ? 260 : 60, radius[k]); this.pools.set(k, pool); this.group.add(...pool.meshes); }
+    const what: Record<string, string> = { tronco0: 'toco', tronco1: 'bark', rampa: 'gear' }, gold = goldMaterial();
+    for (const [k, lods] of gear()) { const glass = k === 'bolha' || k === 'alvo', pool = new Pool([{ lods, material: k === 'bolha' ? bubbleMaterial(t) : k === 'alvo' ? targetMaterial() : k === 'gota' || k === 'seta' ? gold : this.solid(what[k] ?? 'painted'), shadow: glass || k === 'seta' ? 0 : 2 }], k === 'gota' ? 90 : 16, 1); if (glass) for (const m of pool.meshes) { m.layers.set(LAYER_BEAUTY); m.renderOrder = k === 'alvo' ? 12 : 27; m.receiveShadow = false; } this.pools.set(k, pool); this.group.add(...pool.meshes); }
     const plane = new PlaneGeometry(2, 1, 150, 190), pos = plane.getAttribute('position') as BufferAttribute; // denser near the camera
     for (let i = 0; i < pos.count; i++) { const u = pos.getX(i), v = pos.getY(i) + 0.5; pos.setXYZ(i, Math.sign(u) * (Math.abs(u) * 40 + Math.abs(u) ** 3 * 860), 0, 24 - v * 90 - v ** 3 * 1900); }
     plane.computeVertexNormals(); this.bed = new Mesh(plane); this.bed.name = 'Fundo'; this.bed.receiveShadow = true; this.bed.frustumCulled = false; this.group.add(this.bed); this.serra = createSerra(mountainMaterial(t)); this.group.add(this.serra);
@@ -98,19 +103,37 @@ export class World {
     const a = Math.floor((position - behind) / size), b = Math.floor((position + ahead) / size); for (const k of cache.keys()) if (k < a || k > b) cache.delete(k);
     for (let c = a; c <= b; c++) { let list = cache.get(c); if (!list) cache.set(c, (list = c < first ? [] : make(c))); for (const i of list) this.put(i, position - i.at); }
   }
-  update(track: Track, position: number, factor: number, time: number, visual = 10): void {
-    this.stats.instances = 0; for (const p of this.pools.values()) p.begin(); const life = this.wildlife; life?.begin();
+  update(game: Game, time: number): void {
+    const { position, factor, visual, track } = game; this.stats.instances = 0; for (const p of this.pools.values()) p.begin(); const life = this.wildlife; life?.begin();
     this.stream(this.near, CHUNK, position, 620, (c) => this.bankChunk(c), 24); this.stream(this.walls, WALL, position, 3000, (c) => this.wallChunk(c), 70, -2);
     if (this.phase === 'sao-francisco') for (let k = Math.max(1, Math.floor((position - 20) / 34)); k * 34 < position + 420; k++) for (const side of [-1, 1]) { const b = this.shoreRock(k, side); if (b) this.put(b, position - b.at); }
-    life?.update(position, visual, time);
-    for (const row of track.rows) this.row(row, position, factor, time);
+    life?.update(position, visual, time); this.over = 0;
+    for (const row of track.rows) this.row(row, position, factor, time, visual); for (const c of track.coins) this.coin(c, game, time);
+    if (game.power.escudo > 0) this.put({ kind: 'bolha', at: 0, x: game.x, y: game.y + (game.sliding > 0 ? 0.55 : 0.92), sx: 1.45, sy: game.sliding > 0 ? 1.3 : 1.95, sz: 1.45, yaw: 0 }, 0);
     for (const p of this.pools.values()) p.end(); life?.end(); this.stats.chunks = this.near.size + this.walls.size;
   }
+  private coin(c: Coin, game: Game, time: number): void {
+    const gap = c.at - game.position, k = c.taken ? Math.min(1, (c.gone ?? 0) / 0.2) : game.power.ima > 0 ? Math.max(0, 1 - gap / (game.visual * 0.4 + 2)) ** 1.5 : 0; if (gap < -3 && !c.taken || k >= 1) return;
+    const s = (c.power ? 1.15 : 1) * (c.taken ? 1 - k : 1), x = c.x + (game.x - c.x) * k, y = c.y + Math.sin(time * 3 + c.at) * 0.06 + (game.y + 0.9 - c.y) * k, z = c.taken ? -gap * (1 - k) : -gap, i: Item = { kind: c.power ?? 'gota', at: 0, x, y, sx: s, sy: s, sz: s, yaw: c.power ? Math.sin(time * 2) * 0.6 : 0 }; this.put(i, z, 3); if (c.power) this.put({ ...i, kind: 'bolha' }, z, 3);
+  }
   /** What a row looks like in the current river. */
-  looks(row: Row): string { const r = (n: number) => hash(this.seed + 2, row.index, n), i = row.blocked.indexOf(true); return row.kind !== 'rocks' ? row.kind : this.phase === 'amazonia' ? (r(i + 11) < 0.5 ? 'jacare' : 'toco') : this.phase === 'sao-francisco' ? (r(i + 11) < 0.4 ? 'barca' : 'pedra') : 'rocks'; }
-  private row(row: Row, position: number, factor: number, time: number): void {
+  looks(row: Row): string { const r = (n: number) => hash(this.seed + 2, row.index, n), i = row.blocked.indexOf(true); if (row.kind === 'low') return { laguna: 'tronco', amazonia: 'cipos', 'sao-francisco': 'pinguela' }[this.phase]; if (row.kind === 'mover') return { laguna: 'tora', amazonia: 'jacare', 'sao-francisco': 'barca' }[this.phase] + 'cruza'; return row.kind !== 'rocks' ? row.kind : this.phase === 'amazonia' ? (r(i + 11) < 0.5 ? 'jacare' : 'toco') : this.phase === 'sao-francisco' ? (r(i + 11) < 0.4 ? 'barca' : 'pedra') : 'rocks'; }
+  /** 0 to 1 while something spans the river close to the camera: it rises to look over it. */ over = 0; /** A boulder hits the water: x, track position. */ onImpact: (x: number, at: number) => void = () => undefined; private landed = new WeakSet<Row>();
+  private row(row: Row, position: number, factor: number, time: number, visual: number): void {
     const z = position - row.at, grow = 1 + Math.max(0, factor - 0.4) * 1.5, r = (n: number) => hash(this.seed + 2, row.index, n); if (z > 12 || row.broken) return;
     if (row.kind === 'portal') { this.put({ kind: 'portal', at: 0, x: (row.lane - 1) * LANE, y: 1.75 + Math.sin(time * 2 + row.index) * 0.08, sx: 0.92, sy: 0.92, sz: 0.92 * grow, yaw: 0 }, z, 2 * grow); return; }
+    const X = (row.lane - 1) * LANE, amazon = this.phase === 'amazonia', canyon = this.phase === 'sao-francisco', at = (kind: string, x: number, y: number, s: number, yaw = 0, dz = 0, sy = s) => this.put({ kind, at: 0, x, y, sx: s, sy, sz: s, yaw }, z + dz, 2 * grow);
+    if (row.kind === 'low') {
+      const S = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); }; this.over = Math.max(this.over, S(-0.5 * visual - 3, -1, z) * (1 - S(7, 7.5 + 0.4 * visual, z)));
+      at(canyon ? 'pinguela' : amazon ? 'tronco0' : 'tronco1', 0, 0, 1, r(1) < 0.5 || canyon ? 0 : Math.PI); if (amazon) { at('cipo', 0, 0, 1, r(1) < 0.5 ? 0 : Math.PI); for (let i = 0; i < 5; i++) at('moita', -6 + i * 3 + r(30 + i), 1.95, 0.24 + r(40 + i) * 0.2, r(50 + i) * 6); }
+      for (const s of [-1, 1]) if (!canyon) at(amazon ? 'toco' : 'rock1', s * 7.9, amazon ? -0.15 : -0.3, amazon ? 1 : 2.3, r(20 + s) * 6.28); return;
+    }
+    if (row.kind === 'mover') { const x = moverX(row, -z), d = row.dir ?? 1, bob = Math.sin(time * 1.6 + row.index) * 0.04; if (amazon) this.wildlife?.take('jacare', x, 0.06, z, 1.12, d * 0.75); else if (canyon) at('barca', x, 0.02 + bob, 0.95, d * 0.8); else at('tora', x, 0.16 + bob, 1.6, Math.PI / 2 - d * 0.75); return; }
+    if (row.kind === 'ramp') { if (amazon) at('vitoria', X, 0.05, 0.62, r(1) * 6); else at('rampa', X, 0, 1); at('seta', X, (amazon ? 1.5 : 2) + Math.sin(time * 4) * 0.12, 1, 0, amazon ? 0 : -1.6); return; }
+    if (row.kind === 'fall') {
+      const land = Math.max(3, visual * 0.55), t = (-z - land) / Math.max(visual, 4), y = t > 0 ? 6.5 * t * t : 0; if (t <= 0 && z < 0 && !this.landed.has(row)) { this.landed.add(row); row.blocked.forEach((b, i) => { if (b) this.onImpact((i - 1) * LANE, row.at); }); }
+      row.blocked.forEach((b, i) => { if (!b) return; const x = (i - 1) * LANE; if (t > 0 && t < 3) at('alvo', x, 0.07, 1.35 + Math.min(t, 1) * 0.5); if (t < 2.2) this.put({ kind: `pedra${Math.floor(r(i + 4) * 2)}`, at: 0, x, y: y - 0.2, sx: 1.15, sy: 1.25 * grow, sz: 1.15, yaw: r(i + 2) * 6.28 + Math.max(0, t) * 3 }, z, 2 * grow); }); return;
+    }
     if (this.phase === 'amazonia') {
       if (row.kind === 'reef') { this.wildlife?.sucuri(z, r(1) < 0.5); return; }
       row.blocked.forEach((b, i) => { if (!b) return; if (r(i + 11) < 0.5 && factor < 0.8) this.wildlife?.jacare(i - 1, z); else this.put({ kind: 'toco', at: 0, x: (i - 1) * LANE, y: -0.12, sx: 1, sy: 0.95 * grow, sz: 1, yaw: r(i + 2) * 6.28 }, z, 2 * grow); }); return;

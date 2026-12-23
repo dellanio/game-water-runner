@@ -17,7 +17,8 @@ Usa WebGPU e cai para WebGL2 sozinho.
 | Controle | Ação |
 |---|---|
 | ← → ou A D (toque: lados da tela) | trocar de faixa |
-| espaço, ↑ ou W (toque: deslizar para cima) | pular o recife baixo |
+| espaço, ↑ ou W (toque: deslizar para cima) | pular a barreira baixa |
+| ↓ ou S (toque: deslizar para baixo) | deslizar por baixo; no ar, cair logo |
 | 1 a 4 | comprar melhoria |
 | P | tempo de GPU por passe |
 
@@ -33,4 +34,4 @@ Abra o jogo, escolha a qualidade e aperte **P**: o painel mostra fps e milissegu
 - `tools`: geração dos assets (`npm run assets`) e capturas (`npm run shots`, com o `dev` aberto).
 
 ## Créditos
-Modelos, folhas, máscaras e céu são gerados por código. Rocha, solo, relva e casca (`public/assets/superficie_*.ktx2`) são escaneamentos **CC0** da [Poly Haven](https://polyhaven.com): sandstone_cracks, rock_05, mossy_rock, forrest_ground_03, aerial_grass_rock e bark_brown_02, baixados do pacote npm `aframe-enviropacks`.
+Personagem, animais, folhas, espuma, respingo e céu são gerados por código. Os paredões do cânion, as pedras do sertão e a tora são modelos escaneados **CC0** da Poly Haven: namaqualand_cliff_02, namaqualand_boulder_03, namaqualand_boulder_04 e dead_tree_trunk_02. Rocha, solo, relva e casca (`public/assets/superficie_*.ktx2`) são escaneamentos **CC0** da [Poly Haven](https://polyhaven.com): sandstone_cracks, rock_05, mossy_rock, forrest_ground_03, aerial_grass_rock e bark_brown_02, baixados do pacote npm `aframe-enviropacks`.

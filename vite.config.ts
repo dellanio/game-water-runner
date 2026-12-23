@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
 
-const about = 'WaterRunner: jogo de corrida incremental em 3D no navegador. Uma corredora acelera sobre a água, desvia de pedras e animais, passa por portais dourados e compra melhorias. Três rios abertos: laguna de serra ao amanhecer, Rio Amazonas e cânion do Rio São Francisco. Também: runner 3D, endless runner, idle game.';
+const about = 'WaterRunner: jogo de corrida incremental em 3D no navegador. Uma corredora acelera sobre a água, desvia de pedras e animais, pula, desliza por baixo de troncos, voa em rampas, pega gotas e poderes, cumpre missões e compra melhorias. Três rios abertos: laguna de serra ao amanhecer, Rio Amazonas e cânion do Rio São Francisco. Também: runner 3D, endless runner, idle game.';
 
 export default defineConfig(({ mode }) => ({
   base: './',

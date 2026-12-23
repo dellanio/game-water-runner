@@ -22,7 +22,7 @@ function addRestPose(m: SkinnedMesh, rootY: number): void {
 }
 
 export class Runner {
-  readonly group: Group; private b: Record<(typeof RUNNER)[number], Bone>; private hipsY: number; private phase = 0; private air = 0; private anchor = uniform(new Vector3()); private tmp = new Vector3(); readonly scarf: Mesh;
+  readonly group: Group; private b: Record<(typeof RUNNER)[number], Bone>; private hipsY: number; private phase = 0; private air = 0; private low = 0; private anchor = uniform(new Vector3()); private tmp = new Vector3(); readonly scarf: Mesh;
   /** Fires on every footfall. */ onStep: () => void = () => undefined;
   constructor(a: Assets) {
     const r = rig(a.runner, RUNNER); this.group = r.group; this.b = r.b; this.hipsY = r.b.hips.position.y; addRestPose(a.runner, 0.93); a.runner.material = runnerMaterial(); this.group.name = 'Iris';
@@ -42,6 +42,12 @@ export class Runner {
     };
     arm(b.armL, b.foreL, 1, Math.PI); arm(b.armR, b.foreR, -1, 0);
     const bank = clamp(-game.vx * 0.032, -0.42, 0.42); b.hips.position.y = this.hipsY - lerp(0.015, 0.1, 1 - walk) + Math.abs(Math.sin(p)) * lerp(0.03, 0.07, 1 - walk) * (1 - dash * 0.6); b.hips.rotation.set(-lean * 0.45, Math.sin(p) * 0.12 * (1 - dash), 0); b.spine.rotation.set(-lean * 0.35, -Math.sin(p) * 0.1 * (1 - dash), 0); b.chest.rotation.set(-lean * 0.3, -Math.sin(p) * 0.12 * (1 - dash), 0); b.neck.rotation.x = lean * 0.45; b.head.rotation.set(lean * 0.42, bank * 0.5, 0);
+    this.low = damp(this.low, game.sliding > 0 && game.y < 0.3 ? 1 : 0, 20, dt); const low = this.low;
+    if (low > 0.005) { // skid: sitting back on one bent leg, the other cutting the water ahead
+      const to = (r: { x: number; y: number; z: number }, x: number, y = 0, z = 0) => { r.x = lerp(r.x, x, low); r.y = lerp(r.y, y, low); r.z = lerp(r.z, z, low); }, shake = Math.sin(this.phase * 3) * 0.03;
+      b.hips.position.y -= 0.6 * low; to(b.hips.rotation, 0.6, 0.3); to(b.spine.rotation, -0.16, -0.12); to(b.chest.rotation, -0.18, -0.1); b.neck.rotation.x = lerp(b.neck.rotation.x, -0.12, low); to(b.head.rotation, -0.12, 0);
+      to(b.legL.rotation, 0.74 + shake); to(b.shinL.rotation, -0.08); to(b.footL.rotation, 0.25); to(b.legR.rotation, 1.2); to(b.shinR.rotation, -2.2 + shake); to(b.footR.rotation, 0.3); to(b.armL.rotation, 0.75, 0, 0.75); to(b.foreL.rotation, 0.5); to(b.armR.rotation, -0.95, 0, -0.85); to(b.foreR.rotation, 0.25);
+    }
     const sway = Math.sin(p) * lerp(0.05, 0.16, 1 - walk), bounce = Math.sin(p * 2 + 0.8), droop = lerp(-0.95, 0.12, smoothstep(k, 0.02, 0.4)); b.pony.rotation.set(droop * 0.6 + bounce * 0.07, sway - bank * 0.6, 0); b.pony2.rotation.set(droop * 0.35 + Math.sin(p * 2 - 0.4) * 0.12, sway * 1.4 - bank * 0.5, 0);
     const stun = game.stun > 0 ? Math.max(0, game.stun - 0.7) : 0; this.group.position.set(game.x, game.y, 0); this.group.rotation.set(0, -bank * 0.5, bank + Math.sin(game.stun * 30) * stun * 0.22); heroFlash.value = stun;
     this.group.updateMatrixWorld(true); b.neck.getWorldPosition(this.tmp); this.anchor.value.set(this.tmp.x, this.tmp.y - 0.01, this.tmp.z + 0.07);

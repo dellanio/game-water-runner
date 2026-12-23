@@ -5,7 +5,9 @@ import { cost, UPGRADES } from '../src/sim/economy.ts';
 import { formatDistance, formatKmh, formatNumber } from '../src/sim/format.ts';
 import { Game } from '../src/sim/game.ts';
 import { LIGHT, MACH1, MILESTONES, sunRate, visualSpeed } from '../src/sim/milestones.ts';
-import { gapSeconds, Track } from '../src/sim/track.ts';
+import { LANE as W, TRIAL, TRIALS, Track, gapSeconds, moverX, type Row, type RowKind } from '../src/sim/track.ts';
+import { missionAt } from '../src/sim/missions.ts';
+import { PHASES } from '../src/sim/phases.ts';
 
 /** Robot player: buys greedily, dodges what it sees, misses `miss` of its reactions. */
 function play(game: Game, until: (g: Game) => boolean, limit = 3600, miss = 0.1): number {
@@ -16,11 +18,12 @@ function play(game: Game, until: (g: Game) => boolean, limit = 3600, miss = 0.1)
     if (row && row.index !== seen && eta < 1.1) {
       seen = row.index;
       if ((row.index * 7919) % 100 >= miss * 100) {
-        if (row.kind === 'portal') game.lane = row.lane - 1;
-        if (row.kind === 'rocks') game.lane = [game.lane, 0, -1, 1].find((l) => !row.blocked[l + 1])!;
+        if (row.kind === 'portal' || row.kind === 'ramp') game.lane = row.lane - 1;
+        if (row.kind === 'rocks' || row.kind === 'mover' || row.kind === 'fall') game.lane = [game.lane, 0, -1, 1].find((l) => !row.blocked[l + 1])!;
       }
     }
     if (row?.kind === 'reef' && eta < 0.42 && (row.index * 7919) % 100 >= miss * 100) game.jump();
+    if (row?.kind === 'low' && eta < 0.35 && (row.index * 7919) % 100 >= miss * 100) game.slide();
     game.step(dt); t += dt;
   }
   return t;
@@ -47,7 +50,7 @@ describe('pista', () => {
   it('é determinística, sempre tem saída e mantém o tempo de reação', () => {
     for (const v of [1.4, 30, 126]) {
       const a = new Track(3), b = new Track(3); a.update(0, v, 1, 20_000); b.update(0, v, 1, 20_000); expect(a.rows).toEqual(b.rows);
-      a.rows.forEach((r, i) => { if (r.kind === 'rocks') expect(r.blocked).toContain(false); if (i) expect((r.at - a.rows[i - 1].at) / v).toBeGreaterThan(gapSeconds(1) * 0.89); });
+      a.rows.forEach((r, i) => { if (!['reef', 'low'].includes(r.kind)) expect(r.blocked).toContain(false); if (i) expect((r.at - a.rows[i - 1].at) / v).toBeGreaterThan(gapSeconds(1) * 0.89); });
     }
   });
   it('descarta o que ficou para trás', () => { const t = new Track(); for (let p = 0; p < 1e5; p += 50) t.update(p, 100, 1, 500); expect(t.rows.length).toBeLessThan(12); expect(t.rows[0].at).toBeGreaterThan(1e5 - 100); });
@@ -71,6 +74,30 @@ describe('jogo', () => {
   });
   it('origem flutuante: a distância continua precisa a 10^12 m', () => { const g = new Game(); g.warp(300); g.total = 1e12; g.step(1 / 60); expect(g.total - 1e12).toBeCloseTo(5, 1); });
   it('salva, carrega e rejeita dados corrompidos', () => { const g = new Game(); g.drops = 55; g.levels.stride = 4; const h = new Game(); expect(h.load(JSON.parse(JSON.stringify(g.save())))).toBe(true); expect(h.levels.stride).toBe(4); expect(h.load({ v: 1, drops: NaN })).toBe(false); expect(h.load(null)).toBe(false); });
+});
+
+describe('desafios', () => {
+  const row = (kind: RowKind, extra: Partial<Row> = {}): Row => ({ index: 0, at: 6, kind, blocked: kind === 'low' ? [true, true, true] : [false, kind !== 'ramp', false], lane: 1, done: false, ...extra });
+  const run = (r: Row, act: (g: Game) => void = () => undefined, frames = 30) => { const g = new Game(); g.warp(20); g.combo = 3; g.track.rows = [r]; g.track.coins = []; act(g); for (let i = 0; i < frames; i++) g.step(1 / 60); return g; };
+  it('deslizar passa por baixo; ficar em pé ou pular bate', () => {
+    expect(run(row('low'), (g) => g.slide()).combo).toBe(3); expect(run(row('low')).combo).toBe(0); expect(run(row('low'), (g) => g.jump()).combo).toBe(0);
+  });
+  it('baixar no ar derruba o corredor na água antes de deslizar', () => { const g = new Game(); g.jump(); for (let i = 0; i < 12; i++) g.step(1 / 60); g.slide(); let n = 0; while (g.y > 0) { g.step(1 / 60); n++; } expect(n).toBeLessThan(12); expect(g.sliding).toBeGreaterThan(0.5); });
+  it('a rampa lança alto o bastante para voar sobre uma linha inteira', () => { let top = 0; const g = run(row('ramp')); for (let i = 0; i < 80; i++) { g.step(1 / 60); top = Math.max(top, g.y); } expect(top).toBeGreaterThan(4); expect(g.y).toBe(0); });
+  it('o que atravessa o rio chega à sua faixa na hora certa', () => { for (const lane of [0, 1, 2]) { const r = row('mover', { lane, dir: lane === 0 ? 1 : -1, pace: 15 }); expect(moverX(r, 0)).toBeCloseTo((lane - 1) * W); expect(Math.abs(moverX(r, 200))).toBeLessThan(W * 1.2); expect(Math.abs(moverX(r, 15) - moverX(r, 0))).toBeCloseTo(W); } });
+  it('o escudo gasta-se no lugar da velocidade', () => { const g = run(row('rocks'), (x) => { x.power.escudo = 1; }); expect(g.combo).toBe(3); expect(g.power.escudo).toBe(0); expect(g.speed).toBeGreaterThan(18); });
+  it('gotas: só na faixa certa, de qualquer faixa com o ímã, em dobro com o poder', () => {
+    const take = (x: number, act: (g: Game) => void = () => undefined) => run(row('rocks', { at: 400 }), (g) => { g.track.coins = [{ at: 4, x, y: 0.75 }]; act(g); }, 20).events.find((e) => e.type === 'coin');
+    expect(take(0)).toBeTruthy(); expect(take(W)).toBeUndefined(); expect(take(W, (g) => { g.power.ima = 5; })).toBeTruthy(); const a = take(0), b = take(0, (g) => { g.power.dobro = 5; }); if (a?.type === 'coin' && b?.type === 'coin') expect(b.gain / a.gain).toBeCloseTo(2, 1); else throw new Error('sem gota');
+  });
+  it('cada rio tem seu desafio, de seis linhas seguidas e com saída', () => {
+    for (const p of PHASES) { const t = new Track(9, p.id); t.update(0, 40, 0.7, 12_000); const set = t.rows.filter((r) => r.trial !== undefined); expect(set.length).toBeGreaterThanOrEqual(TRIAL * 2); expect(set.slice(0, TRIAL).map((r) => r.trial)).toEqual([0, 1, 2, 3, 4, 5]); expect(new Set(set.map((r) => r.kind))).toEqual(new Set(TRIALS[p.id].rows)); for (const k of ['rocks', 'reef', 'low', 'mover', 'ramp', 'portal'] as const) expect(t.rows.some((r) => r.kind === k)).toBe(true); t.rows.forEach((r, i) => { if (r.kind === 'ramp' && t.rows[i + 1]) expect(['reef', 'low']).not.toContain(r.trial === undefined && t.rows[i + 1].trial === undefined ? t.rows[i + 1].kind : 'rocks'); }); }
+  });
+  it('as gotas nunca levam para cima de um obstáculo', () => { for (const p of PHASES) { const t = new Track(4, p.id); t.update(0, 30, 0.6, 9000); expect(t.coins.length).toBeGreaterThan(100); for (const c of t.coins) for (const r of t.rows) if (Math.abs(r.at - c.at) < 2 && !['reef', 'low', 'ramp'].includes(r.kind)) expect(r.blocked[Math.round(c.x / W) + 1]).toBe(false); } });
+  it('missões avançam, pagam e ficam no save; saves antigos começam da primeira', () => {
+    const g = new Game(), m = missionAt(0); g.warp(20); g.track.rows = [row('rocks', { at: 4000 })]; g.track.coins = Array.from({ length: m.goal }, (_, i) => ({ at: 2 + i, x: 0, y: 0.75 })); for (let i = 0; i < 90; i++) g.step(1 / 60); expect(g.missionIndex).toBe(1); expect(g.events.some((e) => e.type === 'mission')).toBe(true);
+    const h = new Game(); h.load(JSON.parse(JSON.stringify(g.save()))); expect(h.missionIndex).toBe(1); const old = JSON.parse(JSON.stringify(g.save())); delete old.mission; const o = new Game(); expect(o.load(old)).toBe(true); expect(o.missionIndex).toBe(0);
+  });
 });
 
 describe('assets', () => {

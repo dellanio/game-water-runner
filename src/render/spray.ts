@@ -1,5 +1,5 @@
-import { AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, Group, InstancedBufferGeometry, Mesh, MeshBasicNodeMaterial, NormalBlending, PlaneGeometry } from 'three/webgpu';
-import { Fn, abs, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, dot, exp, float, floor, fract, hash, instanceIndex, max, min, mix, normalWorld, normalize, positionLocal, positionWorld, pow, saturate, sin, smoothstep, sqrt, texture, transformNormalToView, uv, varying, vec2, vec3, vec4 } from './tsl.ts';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, Group, InstancedBufferGeometry, Mesh, MeshBasicNodeMaterial, NormalBlending, PlaneGeometry, Vector4 } from 'three/webgpu';
+import { Fn, abs, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, dot, exp, float, floor, fract, hash, instanceIndex, int, max, min, mix, normalWorld, normalize, positionLocal, positionWorld, pow, saturate, sin, smoothstep, sqrt, texture, transformNormalToView, uniformArray, uv, varying, vec2, vec3, vec4 } from './tsl.ts';
 import { softParticles } from 'three/addons/tsl/utils/SoftParticles.js';
 import { B, F, type N } from './frame.ts';
 import type { Textures } from './materials.ts';
@@ -45,6 +45,21 @@ function bursts(t: Textures, count: number): Mesh[] {
   const alive = varying(smoothstep(0, 0.06, age).mul(smoothstep(1, 0.72, age)).mul(smoothstep(0.03, 0.2, F.factor as N)).mul(grounded)), solid = shot.r.mul(mix(0.3, 1, shot.g));
   m.colorNode = Fn(() => vec4(waterLight(view, shot.r.mul(0.55)).mul(mix((B.shallow as N).mul(1.7).add(vec3(0.08, 0.1, 0.1)), vec3(0.95, 0.97, 0.98), shot.g)).mul(shot.b.mul(1.15).add(0.2)), 1))(); m.opacityNode = softParticles({ opacity: max(solid.mul(mix(0.55, 0.86, shot.b)), shot.a.mul(0.5)).mul(alive).mul(near), distance: 0.18 } as N);
   const mesh = new Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 22; mesh.layers.set(LAYER_BEAUTY); mesh.name = 'Respingo'; return [mesh, still(g, m, solid.mul(alive).greaterThan(0.45))];
+}
+
+/** One-off splashes left on the track by landings, crashes and falling boulders: the same flipbook, opening to both sides. */
+export class Impacts {
+  readonly mesh: Mesh; private slots: { x: number; at: number; age: number; size: number }[]; private data = uniformArray(Array.from({ length: 8 }, () => new Vector4()), 'vec4') as N; private next = 0;
+  constructor(t: Textures) {
+    this.slots = this.data.array.map(() => ({ x: 0, at: 0, age: 9, size: 1 })); const base = new PlaneGeometry(1, 1), g = new InstancedBufferGeometry(); g.index = base.index; for (const k of ['position', 'uv']) g.setAttribute(k, base.getAttribute(k)); g.instanceCount = 32;
+    const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide }); m.name = 'Impacto'; const id: N = float(instanceIndex), s: N = this.data.element(int(id.div(4).floor())), side = id.mod(2).greaterThan(0.5).select(1, -1), layer = id.mod(4).div(2).floor(), age: N = s.w.sub(layer.mul(0.08)), u = uv().x, v = uv().y, size = s.z.mul(layer.mul(-0.3).add(1));
+    m.positionNode = vec3(s.x.add(side.mul(u.mul(size).mul(1.15).sub(0.04))), v.mul(size).mul(layer.mul(0.35).add(1)).sub(0.03), s.y.add(layer.mul(0.35)).add(u.mul(u).mul(0.3)));
+    const f = varying(age.clamp(0, 1).mul(FRAMES - 1)), take = varying(layer.mul(FRAMES)), tex = texture(t.splash) as N, frame = (n: N): N => { const i = floor(n.add(take).add(0.5)); return tex.sample(vec2(i.mod(TILES), floor(i.div(TILES))).add(vec2(u, v.oneMinus()).clamp(0.004, 0.996)).div(TILES)); }, shot = mix(frame(floor(f)), frame(floor(f).add(1).min(FRAMES - 1)), fract(f)).toVar(), alive = varying(age.greaterThan(0).select(smoothstep(1, 0.7, age), 0)), view = normalize(positionWorld.sub(cameraPosition));
+    m.colorNode = Fn(() => vec4(waterLight(view, shot.r.mul(0.5)).mul(mix((B.shallow as N).mul(1.7).add(vec3(0.08, 0.1, 0.1)), vec3(0.95, 0.97, 0.98), shot.g)).mul(shot.b.mul(1.15).add(0.2)), 1))(); m.opacityNode = max(shot.r.mul(mix(0.3, 0.88, shot.g)), shot.a.mul(0.5)).mul(alive).mul(smoothstep(0.6, 1.6, positionWorld.sub(cameraPosition).length()));
+    this.mesh = new Mesh(g, m); this.mesh.name = 'Impactos'; this.mesh.frustumCulled = false; this.mesh.renderOrder = 19; this.mesh.layers.set(LAYER_BEAUTY);
+  }
+  add(x: number, at: number, size: number): void { this.slots[this.next] = { x, at, age: 0, size }; this.next = (this.next + 1) % this.slots.length; }
+  update(position: number, dt: number): void { let any = false; this.slots.forEach((s, i) => { s.age += dt / (0.5 + s.size * 0.14); any ||= s.age < 1.2; this.data.array[i].set(s.x, position - s.at, s.size, s.age); }); this.mesh.visible = any; }
 }
 
 /** Stateless GPU droplets: position is a closed-form function of index and time, so both backends run them without compute. */

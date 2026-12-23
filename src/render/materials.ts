@@ -1,5 +1,5 @@
-import { DoubleSide, FrontSide, MeshStandardNodeMaterial, PhysicalLightingModel, type Texture } from 'three/webgpu';
-import { BRDF_Lambert, Fn, abs, attribute, cameraViewMatrix, cos, diffuseColor, dot, exp, float, fract, fwidth, int, interleavedGradientNoise, luminance, max, mix, normalFlat, normalMap, normalView, normalWorldGeometry, normalize, positionGeometry, positionLocal, positionViewDirection, positionWorld, pow, saturate, screenCoordinate, sin, smoothstep, specularColor, specularColorBlended, specularF90, sqrt, texture, transformNormalToView, uniform, uv, varying, vec2, vec3, vec4, vertexColor, vertexStage } from './tsl.ts';
+import { DoubleSide, FrontSide, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PhysicalLightingModel, type Texture } from 'three/webgpu';
+import { BRDF_Lambert, reflect, cameraPosition, Fn, abs, attribute, cameraViewMatrix, cos, diffuseColor, dot, exp, float, fract, fwidth, int, interleavedGradientNoise, luminance, max, mix, normalFlat, normalMap, normalView, normalWorldGeometry, normalize, positionGeometry, positionLocal, positionViewDirection, positionWorld, pow, saturate, screenCoordinate, sin, smoothstep, specularColor, specularColorBlended, specularF90, sqrt, texture, transformNormalToView, uniform, uv, varying, vec2, vec3, vec4, vertexColor, vertexStage } from './tsl.ts';
 import { RIVERS, riverHeight } from '../world/river.ts';
 import { blend, ground, scan, variation, type ScanId, type Surface } from './surface.ts';
 import type { PhaseId } from '../sim/phases.ts';
@@ -47,6 +47,21 @@ export function scannedMaterial(t: Textures, maps: Maps, { layer, tint = [1, 1, 
   m.emissiveNode = base.mul(caustics(masks, p, max(p.y.negate(), 0))).mul(F.sunColor as N).mul(saturate((F.sunDir as N).y)).mul(0.16); return m;
 }
 
+/** Soap-thin bubble of water: around the powers on the river, and around the runner while the shield lasts. */
+export function bubbleMaterial(t: Textures): MeshBasicNodeMaterial {
+  const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false }); m.name = 'Bolha'; const n = normalWorldGeometry, V = normalize(cameraPosition.sub(positionWorld)), rim = pow(saturate(dot(n, V)).oneMinus(), 2.4), swirl = (texture(t.masks) as N).sample(vec2(n.x.mul(0.21).add((F.time as N).mul(0.03)), n.y.mul(0.27).sub((F.time as N).mul(0.05)))).g, glint = pow(saturate(dot(reflect(V.negate(), n), F.sunDir as N)), 60);
+  m.colorNode = vec4(mix(vec3(0.35, 0.85, 0.95), vec3(0.95, 0.8, 0.55), smoothstep(0.35, 0.65, swirl)).mul((F.skyColor as N).mul(1.4).add((F.sunColor as N).mul(0.1))).add((F.sunColor as N).mul(glint)), 1); m.opacityNode = saturate(rim.mul(0.62).add(0.03).add(glint)); return m;
+}
+/** Liquid gold for drops and arrows: lit from within so it reads against the sun, the shade and the foam alike. */
+export function goldMaterial(): MeshStandardNodeMaterial {
+  const m = new MeshStandardNodeMaterial(); m.name = 'Ouro'; m.userData.scrolls = true; const V = normalize(cameraPosition.sub(positionWorld)), face = saturate(dot(normalWorldGeometry, V)), beat = sin((F.time as N).mul(5).add(positionWorld.z.mul(0.6))).mul(0.12).add(0.95);
+  m.colorNode = vec4(1, 0.62, 0.12, 1); m.metalnessNode = float(1); m.roughnessNode = float(0.16); m.emissiveNode = mix(vec3(1.5, 0.98, 0.3), vec3(1, 0.36, 0.02), smoothstep(0.15, 0.85, face)).mul(beat).mul((F.skyColor as N).b.mul(0.9).add(0.35)); return m;
+}
+/** Where a boulder is about to land: a pulsing ring on the water with a curtain of light over it, so it also reads from a grazing camera. */
+export function targetMaterial(): MeshBasicNodeMaterial {
+  const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: DoubleSide }); m.name = 'Alvo'; m.colorNode = vec4(vec3(1, 0.2, 0.06).mul(1.5), 1); m.opacityNode = sin((F.time as N).mul(13)).mul(0.25).add(0.7).mul(pow(uv().y.oneMinus(), 1.6)); return m;
+}
+
 /** River bed, banks and the rolling land behind them, splatted from scans by height and moisture. */
 export function riverbedMaterial(t: Textures, phase: PhaseId): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial({ side: DoubleSide }); /* the mirror camera sees banks from below */ m.name = 'Riverbed'; m.userData.scrolls = true; const masks = texture(t.masks) as N, z = (F.scroll as N).sub(positionLocal.z), x = positionLocal.x, R = RIVERS[phase];
@@ -54,7 +69,7 @@ export function riverbedMaterial(t: Textures, phase: PhaseId): MeshStandardNodeM
   const y0 = height(x, z), e = 0.9; m.positionNode = vec3(x, y0, positionLocal.z); const n = varying(normalize(vec3(y0.sub(height(x.add(e), z)), e, height(x, z.add(e)).sub(y0))));
   const p = trackPosition, blot = masks.sample(p.xz.mul(tile(57))).g, wide = masks.sample(p.xz.mul(tile(11))).g, wet = smoothstep(0.42, 0.03, p.y.add(blot.sub(0.5).mul(0.35))), G = (id: ScanId, r = 330): Surface => ground(t.albedo, t.relief, id, p, r, 1.1);
   const lawn = smoothstep(0.42, 0.6, blot.mul(0.6).add(wide.mul(0.4))), sand = G(phase === 'sao-francisco' ? 'sandstone' : 'soil'), land = phase === 'sao-francisco' ? blend(sand, G('soil', 290), lawn) : blend(sand, G('grass', 170), lawn.add(smoothstep(0.5, 1.6, p.y).mul(0.4)));
-  const tint = { laguna: vec3(0.82, 0.8, 0.72), amazonia: vec3(0.52, 0.45, 0.36), 'sao-francisco': vec3(0.78, 0.6, 0.46) }[phase], far = smoothstep(60, 260, abs(p.x)), forest = vec3(0.035, 0.05, 0.02).mul(wide.mul(1.6).add(0.3)), base = mix(land.color.mul(tint), forest, far.mul(phase === 'sao-francisco' ? 0.35 : 0.8)).mul(blot.mul(0.6).add(0.7)).mul(mix(1, 0.4, wet)).toVar();
+  const tint = { laguna: vec3(0.82, 0.8, 0.72), amazonia: vec3(0.52, 0.45, 0.36), 'sao-francisco': vec3(0.78, 0.6, 0.46) }[phase], far = smoothstep(60, 260, abs(p.x)), forest = vec3(0.035, 0.05, 0.02).mul(wide.mul(1.6).add(0.3)), base = mix(land.color.mul(tint), forest, far.mul(phase === 'sao-francisco' ? 0.35 : 0.8)).mul(blot.mul(0.6).add(0.7)).mul(mix(1, 0.4, wet)).mul(R.talus ? mix(vec3(1), vec3(0.62, 0.42, 0.33), smoothstep(1.7, 3.4, p.y)) : vec3(1)).toVar();
   m.colorNode = vec4(base, 1); m.roughnessNode = mix(land.rough.max(0.6), 0.5, wet); m.metalnessNode = float(0); m.normalNode = transformNormalToView(normalize(n.add(land.normal))); m.emissiveNode = base.mul(caustics(masks, p, p.y.negate())).mul(F.sunColor as N).mul(saturate((F.sunDir as N).y)).mul(0.14); return m;
 }
 /** Ranges on the horizon. They never get closer, so they live in camera space and only the haze changes. */

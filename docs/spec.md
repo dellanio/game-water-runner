@@ -15,14 +15,16 @@ Runner incremental 3D: de 5 km/h à velocidade da luz, cada marco com sensação
 | Luz | sol direcional, IBL (PMREM), Fresnel, absorção Beer-Lambert | sol sempre baixo e à frente, oscilando entre as margens |
 | Personagem | mesma luz, sombra e AO da cena | cores do uniforme acima da saturação da cena, para leitura |
 | Céu | Rayleigh + Mie numérico, cumulus com raymarching | cobertura por rio |
-| Superfícies | seis escaneamentos com albedo, normal e rugosidade | tom macro pintado no modelo |
-| Spray | iluminado pelo IBL e pelo sol | silhueta de "asas" |
+| Superfícies | seis escaneamentos com albedo, normal e rugosidade; paredão e pedras do cânion são fotogrametria | tom macro pintado no modelo; faixas de cor e verniz do deserto no paredão |
+| Onda da corrida | relevo na malha da água, gotas em voo balístico, luz do IBL e do sol | altura limitada para nunca tapar um obstáculo a 30 m |
 
 ## 3. Stack
 three.js r188 `WebGPURenderer` + TSL (fallback WebGL2), TypeScript, Vite, Vitest. HUD em DOM. Sem framework de UI.
 
 Modelos são **gerados por código** (`npm run assets`): SDF → surface nets → glTF com Meshopt e LODs.
 Superfícies são **fotografias CC0** da Poly Haven (arenito, rocha, rocha com musgo, solo, relva, casca), em dois arrays KTX2. Um array só mantém todo material abaixo do limite de 16 texturas do WebGPU.
+Paredões, pedras e tronco seco do sertão são **modelos escaneados CC0** (`tools/assets/photoscan.mjs`): malha reduzida a três LODs, cor com cavidades, normal e rugosidade próprias.
+Espuma e respingo são **simulados e assados** (`tools/assets/splash.mjs`): um filme de 2×8 quadros com milhares de gotas em voo e um campo de espuma que rareia de manta para renda.
 
 ## 4. Pipeline (ordem por quadro, HDR linear até o tone mapping)
 1. **Atmosfera LUT** 256×128: Rayleigh + Mie; só quando o sol anda. **Nuvens**: raymarching num panorama 2048×512, refeito uma faixa por quadro (64 faixas).
@@ -65,20 +67,38 @@ Resolução dinâmica: escala 0,6 a 1,0 com histerese, alvo 60 fps.
 
 O perfil de cada rio (largura, praia, profundidade, morros) é a mesma função na CPU e na GPU: `src/world/river.ts`.
 
+### Desafios
+| O que é | Como passar | Laguna | Amazonas | São Francisco |
+|---|---|---|---|---|
+| Obstáculo de faixa | trocar de faixa | rochas | tocos, jacaré | pedras, barca |
+| Barreira baixa | pular | recife | sucuri | lajedo |
+| Barreira alta | deslizar | pinheiro caído | tronco com cipós | pinguela com bandeirinhas |
+| Travessia | ir para onde ele já passou | tora à deriva | jacaré nadando | barca |
+| Rampa | entrar e voar | tablado | vitória-régia | tablado |
+| Queda | sair da faixa marcada | – | – | pedra do paredão |
+| **Desafio do rio** (6 linhas seguidas) | sem bater, vale bônus | Corredeira de toras | Túnel de cipós | Chuva de pedras |
+
+- **Gotas douradas** desenham o caminho seguro: linha na faixa livre, arco sobre o que se pula, rasante sob o que se desliza.
+- **Poderes** (um a cada 9 linhas): ímã 10 s, gotas em dobro 12 s, escudo até a próxima batida.
+- **Por um triz:** trocar de faixa menos de 0,36 s antes do obstáculo paga um extra.
+- **Missões:** uma por vez, com progresso salvo. As metas crescem a cada volta da lista.
+- Tudo é determinístico por semente (`src/sim/track.ts`) e entra aos poucos: uma novidade por vez, com a dica do comando até o jogador acertar a primeira.
+- Bater nunca encerra a corrida: custa velocidade e combo.
+
 ## 6. Economia
 - **Gotas** = distância real × hidrodinâmica × combo × ecos.
 - Velocidade máxima = `1,4 · 1,12^nível` m/s. Custo = `base · crescimento^nível`.
 
 | Melhoria | Efeito por nível | Base | Cresc. |
 |---|---|---|---|
-| Passada | +12% de velocidade máxima | 3 | 1,26 |
+| Passada | +12% de velocidade máxima | 3 | 1,28 |
 | Explosão | +15% de aceleração | 25 | 1,35 |
 | Hidrodinâmica | +20% de gotas | 40 | 1,6 |
 | Ressonância | +10% no bônus de portais | 60 | 1,5 |
 
 - **Portal:** impulso curto, combo (até ×2) e bônus de gotas. **Batida:** perde 45% da velocidade e o combo.
 - **Eco Sônico (prestígio):** libera em Mach 1; zera gotas e melhorias, cada eco dá +25% de gotas para sempre.
-- Meta: Mach 1 em 8 a 20 min na primeira corrida. O jogador-robô dos testes leva cerca de 10 min.
+- Meta: Mach 1 em 8 a 20 min na primeira corrida. O jogador-robô dos testes leva cerca de 10 min. A Passada encareceu de 1,26 para 1,28 para compensar o que gotas douradas, missões e desafios rendem.
 
 | Marco | Velocidade | Slice 1 | Sensação |
 |---|---|---|---|
@@ -95,7 +115,7 @@ O perfil de cada rio (largura, praia, profundidade, morros) é a mesma função 
 - **Sol:** a taxa do dia sobe com a velocidade e vai a zero na luz. Na slice ele fica entre 5° e 31° de elevação, sempre à frente, e não se põe.
 
 ## 7. Verificação
-- Vitest: economia, formatação, origem flutuante, justiça dos obstáculos.
+- Vitest: economia, formatação, origem flutuante, justiça dos obstáculos, desafios, poderes e missões.
 - `npm run shots`: Chromium headless, WebGPU e WebGL2, capturas determinísticas e tempo de GPU por passe.
 - **Limite conhecido:** o ambiente de desenvolvimento não tem GPU. Os tempos saem de um rasterizador por software: mostram a proporção entre passes, **não** provam 60 fps. Medir numa GPU intermediária é o critério de aceite pendente da slice.
 - **Animais e folhas são gerados por código.** Convencem na distância de jogo, não em close.
