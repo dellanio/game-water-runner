@@ -2,7 +2,7 @@
 
 Runner incremental em 3D: de uma caminhada à velocidade da luz. Esta versão é a **slice 1**: um bioma, da caminhada a Mach 1, com o pipeline de render completo. Decisões, economia e limites estão em [`docs/spec.md`](docs/spec.md).
 
-![Mach 1](docs/shots/mach1.png)
+![Mach 1](docs/shots/mach1.jpg)
 
 ## Rodar
 ```sh
