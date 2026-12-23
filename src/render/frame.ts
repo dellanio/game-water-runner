@@ -17,6 +17,8 @@ export const F = {
   sunDir: uniform(new Vector3(0.3, 0.6, -0.5).normalize()), sunColor: uniform(new Color(4, 3.7, 3.2)), skyColor: uniform(new Color(0.5, 0.7, 1)),
   runner: uniform(new Vector3()), runnerPrev: uniform(new Vector3()),
   /** 1 while a rival runs on the right: that wing folds down so it never hides them. */ rival: uniform(0),
+  /** 0 while the mirror renders, so the sun disc is not counted twice. */ disc: uniform(1),
+  /** 1 when temporal anti-aliasing can resolve hashed transparency. */ hashed: uniform(1),
   shock: uniform(9), vapor: uniform(0), resolution: uniform(new Vector2(1, 1)),
   viewProj: uniform(new Matrix4()), prevViewProj: uniform(new Matrix4()),
 };
@@ -24,19 +26,21 @@ export const F = {
 /** Look of the current river; swapped by applyBiome(). */
 export const B = {
   shallow: uniform(new Vector3()), deep: uniform(new Vector3()), absorb: uniform(new Vector3()), crest: uniform(new Vector3()),
-  /** Horizon and zenith tints, light bounced from the ground, cloud cover offset, inverse fog distances (all heights, low haze). */
-  horizon: uniform(new Vector3()), zenith: uniform(new Vector3()), bounce: uniform(new Vector3()), sunBounce: uniform(new Vector3()), clouds: uniform(0), fog: uniform(new Vector2()), haze: uniform(new Vector3(1, 1, 1)),
+  /** Sky tint, light bounced from the ground (sky and sun shares), cloud cover, inverse fog distances (all heights, low haze), fog tint, ground mist: density and scale height. */
+  zenith: uniform(new Vector3()), bounce: uniform(new Vector3()), sunBounce: uniform(new Vector3()), clouds: uniform(0), fog: uniform(new Vector2()), haze: uniform(new Vector3(1, 1, 1)), mist: uniform(new Vector2()),
 };
 type V3 = [number, number, number];
-interface Look { shallow: V3; deep: V3; absorb: V3; crest: V3; horizon: V3; zenith: V3; bounce: V3; sunBounce: V3; clouds: number; fog: [number, number]; haze: V3; /** Sun elevation in degrees: mean and swing. */ sun: [number, number] }
+interface Look { shallow: V3; deep: V3; absorb: V3; crest: V3; zenith: V3; bounce: V3; sunBounce: V3; clouds: number; fog: [number, number]; haze: V3; mist: [number, number]; /** Sun in degrees: mean elevation, elevation swing, azimuth swing around straight ahead. */ sun: [number, number, number]; /** Exposure bias in stops. */ ev: number }
+/** Everything is lit by a low sun ahead of the runner: long reflections, glowing edges, readable silhouettes. */
 export const LOOKS: Record<PhaseId, Look> = {
-  laguna: { shallow: [0.03, 0.5, 0.47], deep: [0.006, 0.17, 0.33], absorb: [-1.05, -0.085, -0.06], crest: [0.02, 0.3, 0.26], horizon: [0.66, 1.02, 1.2], zenith: [0.9, 1.06, 1.14], bounce: [0.12, 0.3, 0.3], sunBounce: [0.06, 0.105, 0.1], clouds: 0, fog: [1 / 7000, 1 / 3400], haze: [1, 1, 1], sun: [31, 21] },
-  // silty, tea-coloured water under humid white-green air
-  amazonia: { shallow: [0.23, 0.2, 0.075], deep: [0.075, 0.085, 0.03], absorb: [-0.62, -0.55, -1.25], crest: [0.2, 0.17, 0.05], horizon: [0.92, 1.03, 0.92], zenith: [0.96, 1.05, 1.02], bounce: [0.1, 0.17, 0.07], sunBounce: [0.045, 0.06, 0.022], clouds: 0.05, fog: [1 / 2300, 1 / 750], haze: [0.93, 1.03, 0.95], sun: [38, 17] },
-  // deep emerald reservoir between red walls, dry air, hard light
-  'sao-francisco': { shallow: [0.02, 0.36, 0.23], deep: [0.004, 0.13, 0.115], absorb: [-0.95, -0.15, -0.2], crest: [0.02, 0.28, 0.17], horizon: [0.84, 0.99, 1.12], zenith: [0.82, 1.0, 1.2], bounce: [0.27, 0.17, 0.11], sunBounce: [0.11, 0.065, 0.04], clouds: -0.05, fog: [1 / 5200, 1 / 2400], haze: [1.06, 0.99, 0.94], sun: [47, 15] },
+  // mountain lake at dawn: green-black water, warm mist
+  laguna: { shallow: [0.075, 0.12, 0.085], deep: [0.012, 0.036, 0.03], absorb: [-0.85, -0.42, -0.52], crest: [0.05, 0.09, 0.05], zenith: [1, 1, 1], bounce: [0.16, 0.18, 0.17], sunBounce: [0.05, 0.05, 0.035], clouds: 0.62, fog: [1 / 15000, 1 / 4200], haze: [1.02, 1, 0.98], mist: [1, 2.6], sun: [9, 4, 38], ev: 0 },
+  // tannin water, humid air, light broken by the canopy
+  amazonia: { shallow: [0.092, 0.074, 0.034], deep: [0.018, 0.018, 0.01], absorb: [-0.85, -1, -1.6], crest: [0.12, 0.07, 0.02], zenith: [0.98, 1.02, 1], bounce: [0.07, 0.1, 0.05], sunBounce: [0.02, 0.028, 0.012], clouds: 0.7, fog: [1 / 4600, 1 / 1500], haze: [0.98, 1.02, 0.97], mist: [0.85, 4], sun: [19, 6, 24], ev: 0 },
+  // emerald reservoir at the foot of red walls, dry air
+  'sao-francisco': { shallow: [0.05, 0.16, 0.11], deep: [0.006, 0.05, 0.043], absorb: [-1, -0.3, -0.36], crest: [0.03, 0.12, 0.07], zenith: [0.98, 1, 1.04], bounce: [0.22, 0.15, 0.1], sunBounce: [0.09, 0.05, 0.028], clouds: 0.45, fog: [1 / 7500, 1 / 3600], haze: [1.05, 0.99, 0.94], mist: [0.4, 2.2], sun: [24, 7, 26], ev: 0 },
 };
-export function applyBiome(id: PhaseId): void { const l = LOOKS[id]; for (const k of ['shallow', 'deep', 'absorb', 'crest', 'horizon', 'zenith', 'bounce', 'sunBounce', 'haze'] as const) B[k].value.set(...l[k]); B.clouds.value = l.clouds; B.fog.value.set(...l.fog); }
+export function applyBiome(id: PhaseId): void { const l = LOOKS[id]; for (const k of ['shallow', 'deep', 'absorb', 'crest', 'zenith', 'bounce', 'sunBounce', 'haze'] as const) B[k].value.set(...l[k]); B.clouds.value = l.clouds; B.fog.value.set(...l.fog); B.mist.value.set(...l.mist); }
 
 /** World position in track space: x across, y up, z increasing along the run. Stable while the world scrolls. */
 export const trackPosition: N = Fn(() => vec3(positionWorld.x, positionWorld.y, F.scroll.sub(positionWorld.z)))();

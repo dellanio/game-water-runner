@@ -1,19 +1,12 @@
 import { DoubleSide, FrontSide, MeshStandardNodeMaterial, PhysicalLightingModel, type Texture } from 'three/webgpu';
-import { BRDF_Lambert, Fn, abs, exp, normalFlat, attribute, cameraViewMatrix, diffuseColor, dot, float, fract, fwidth, max, mix, normalView, normalWorldGeometry, normalize, positionViewDirection, pow, saturate, sin, smoothstep, sqrt, texture, transformNormalToView, uniform, uv, varying, vec2, vec3, vec4, vertexColor, vertexStage, positionLocal, cos, luminance, positionGeometry, positionWorld } from './tsl.ts';
+import { BRDF_Lambert, Fn, abs, attribute, cameraViewMatrix, cos, diffuseColor, dot, exp, float, fract, fwidth, interleavedGradientNoise, luminance, max, mix, normalFlat, normalView, normalWorldGeometry, normalize, positionGeometry, positionLocal, positionViewDirection, positionWorld, pow, saturate, screenCoordinate, sin, smoothstep, sqrt, texture, transformNormalToView, uniform, uv, varying, vec2, vec3, vec4, vertexColor, vertexStage } from './tsl.ts';
 import { RIVERS, riverHeight } from '../world/river.ts';
+import { blend, ground, scan, variation, type ScanId, type Surface } from './surface.ts';
 import type { PhaseId } from '../sim/phases.ts';
 import { F, SCROLL_PERIOD, trackPosition, type N } from './frame.ts';
 
-export interface Textures { waterA: Texture; waterB: Texture; rock: Texture; sand: Texture; masks: Texture }
+export interface Textures { waterA: Texture; masks: Texture; albedo: Texture; relief: Texture }
 const tile = (n: number): number => n / SCROLL_PERIOD;
-
-/** Triplanar normal in track space, whiteout blend. Texel density is constant across every rock. */
-const triplanar: N = (map: N, p: N, n: N, s: number, k: number) => Fn(() => {
-  const w = pow(abs(n), 4).toVar(); w.divAssign(w.x.add(w.y).add(w.z));
-  const t = (q: N): N => map.sample(q.mul(s)).xyz.mul(2).sub(1);
-  const a = t(p.zy), b = t(p.xz), c = t(p.xy);
-  return normalize(n.add(vec3(0, a.y, a.x).mul(w.x).add(vec3(b.x, 0, b.y).mul(w.y)).add(vec3(c.x, c.y, 0).mul(w.z)).mul(k)));
-})();
 
 /** Animated caustics: two scrolling layers, min-combined, focused by depth. */
 export const caustics: N = (masks: N, p: N, depth: N) => {
@@ -21,43 +14,43 @@ export const caustics: N = (masks: N, p: N, depth: N) => {
   return a.min(b).mul(3.4).add(a.mul(b).mul(4)).mul(smoothstep(0.02, 0.5, depth)).mul(smoothstep(7, 1, depth));
 };
 
-/** Sandstone and gold props: vertex paint + tiling PBR detail + wet band + underwater caustics. */
-export function propMaterial(t: Textures, band = 0.5, strata = 1): MeshStandardNodeMaterial {
+export interface PropOptions { scan?: ScanId; /** Second scan settling on upward faces, and how much of them it takes. */ top?: ScanId; cover?: number; /** Metres per colour band and band strength, for sedimentary rock. */ band?: number; strata?: number; /** 0 = the photo's own colour, 1 = the model's paint. */ paint?: number; repeats?: number; bump?: number; /** Vegetation seen from afar: no sheen at grazing angles. */ matte?: boolean }
+/** Rock, bark and gold: scanned PBR detail over the model's painted tones, a dark wet band at the waterline and caustics under it. */
+export function propMaterial(t: Textures, { scan: id = 'rock', top, cover = 0.5, band = 0.5, strata = 0, paint = 0.7, repeats = 330, bump = 1.1, matte = false }: PropOptions = {}): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial(); m.name = 'Prop'; m.userData.scrolls = true;
-  const p = trackPosition, rock = texture(t.rock), masks = texture(t.masks) as N, rm = uv(), n = normalWorldGeometry, stone = rm.y.oneMinus();
-  const cav = masks.sample(vec2(p.x.add(p.z), p.y).mul(tile(340))).r, wet = smoothstep(0.42, 0.04, p.y.add(sin(p.x.mul(2).add((F.time as N).mul(1.3))).mul(0.05))).mul(stone);
-  const warp = masks.sample(vec2(p.x.add(p.z.mul(0.7)), p.y.mul(2)).mul(tile(Math.max(1, Math.round(60 / band))))).g, phase = p.y.div(band).add(warp.mul(2.2)), b1 = smoothstep(-0.35, 0.5, sin(phase.mul(6.2832))), b2 = smoothstep(0.2, 0.9, sin(phase.mul(16.3)));
-  const layers = mix(vec3(0.72, 0.52, 0.47), vec3(1.12, 1.08, 1), b1).mul(mix(1, 0.86, b2)), upright = smoothstep(0.85, 0.5, n.y);
-  const base = (vertexColor() as N).rgb.mul(mix(vec3(1), layers, stone.mul(upright).mul(strata))).mul(mix(1, cav.mul(0.85).add(0.62), stone)).mul(mix(1, 0.66, wet));
-  m.colorNode = vec4(base, 1);
-  m.normalNode = transformNormalToView(mix(n, triplanar(rock, p, n, tile(300), 0.85), stone));
-  m.roughnessNode = mix(rm.x.mul(mix(1, cav.mul(0.5).add(0.72), stone)), 0.16, wet).clamp(0.05, 1);
-  m.metalnessNode = rm.y;
-  const under = max(p.y.negate(), 0);
-  m.emissiveNode = base.mul(caustics(masks, p, under)).mul(F.sunColor as N).mul(0.16).add(vec3(1, 0.62, 0.16).mul(rm.y).mul(sin((F.time as N).mul(3)).mul(0.12).add(0.5)));
+  const p = trackPosition, masks = texture(t.masks) as N, rm = uv(), n = normalWorldGeometry, stone = rm.y.oneMinus(), vc = (vertexColor() as N).rgb, blot = masks.sample(vec2(p.x.add(p.z.mul(0.6)), p.y.add(p.z.mul(0.25))).mul(tile(59))).g;
+  const s = scan(t.albedo, t.relief, id, p, n, repeats, bump), tone = mix(vec3(luminance(vc)), vc, 0.86).mul(0.8); let color: N = mix(s.color, variation(s, id).mul(tone), paint), rough: N = s.rough, normal: N = s.normal;
+  if (strata > 0) { const phase = p.y.div(band).add(blot.mul(1.6)), layers = mix(vec3(0.62, 0.48, 0.42), vec3(1.12, 1.06, 0.98), smoothstep(-0.35, 0.5, sin(phase.mul(6.2832)))).mul(mix(1, 0.84, smoothstep(0.2, 0.9, sin(phase.mul(16.3))))); color = color.mul(mix(vec3(1), layers, smoothstep(0.85, 0.5, n.y).mul(strata))); }
+  if (top) { const g = scan(t.albedo, t.relief, top, p, n, repeats, bump), k = smoothstep(0.35, 0.65, n.y.mul(0.75).add(blot.sub(0.5).mul(1.3)).add(cover - 0.5)); color = mix(color, g.color, k); rough = mix(rough, g.rough, k); normal = mix(normal, g.normal, k); }
+  if (matte) color = color.mul(mix(vec3(0.2, 0.26, 0.2), vec3(0.62, 0.66, 0.42), masks.sample(vec2(p.x.add(p.y), p.z.sub(p.y.mul(0.7))).mul(tile(137))).g)); // leaf clumps
+  const wet = smoothstep(0.5, 0.05, p.y.add(blot.mul(0.3)).add(sin(p.x.mul(2).add((F.time as N).mul(1.3))).mul(0.03))).mul(stone), base = mix(vc, color.mul(blot.mul(0.5).add(0.76)), stone).mul(mix(1, 0.42, wet)).toVar();
+  m.colorNode = vec4(base, 1); m.normalNode = transformNormalToView(normalize(mix(n, normal, stone.mul(mix(1, 0.75, wet))))); m.roughnessNode = matte ? float(1) : mix(mix(rm.x, rough, stone), 0.13, wet.mul(0.9)).clamp(0.05, 1); m.metalnessNode = rm.y;
+  m.emissiveNode = base.mul(caustics(masks, p, max(p.y.negate(), 0))).mul(F.sunColor as N).mul(saturate((F.sunDir as N).y)).mul(0.16).add(vec3(1, 0.55, 0.13).mul(rm.y).mul(sin((F.time as N).mul(3)).mul(0.08).add(0.3)));
   return m;
 }
 
-/** Lagoon floor: sandbars under the lanes falling away to deep water. */
-export const seabedHeight: N = Fn(([x, z, masks]: N[]) => {
-  const a = masks.sample(vec2(x, z).mul(tile(9))).level(2).g, b = masks.sample(vec2(x, z).mul(tile(38))).level(1).g, d = abs(x);
-  const shelf = smoothstep(9, 46, d.add(a.sub(0.5).mul(38))).mul(4.6).add(smoothstep(60, 400, d).mul(9));
-  return float(-1.05).sub(shelf).add(a.sub(0.5).mul(1.5)).add(b.sub(0.5).mul(0.55)).min(-0.45);
-});
-/** River bed and banks: mud and leaf litter in the forest, pale and red sand in the canyon. */
-export function riverbedMaterial(t: Textures, phase: Exclude<PhaseId, 'laguna'>): MeshStandardNodeMaterial {
-  const m = new MeshStandardNodeMaterial(); m.name = 'Riverbed'; m.userData.scrolls = true; const masks = texture(t.masks) as N, sand = texture(t.sand) as N, z = (F.scroll as N).sub(positionLocal.z), x = positionLocal.x, forest = phase === 'amazonia';
-  const lump = masks.sample(vec2(x, z).mul(tile(38))).level(1).g.sub(0.5), small = masks.sample(vec2(x, z).mul(tile(150))).level(1).g.sub(0.5); m.positionNode = vec3(x, riverHeight(RIVERS[phase], x, z).add(lump.mul(forest ? 0.8 : 0.5)).add(small.mul(0.18)), positionLocal.z);
-  const p = trackPosition, s = sand.sample(p.xz.mul(tile(230))).xyz.mul(2).sub(1), blot = masks.sample(p.xz.mul(tile(57))).g, fine = masks.sample(p.xz.mul(tile(310))).r, wet = smoothstep(0.35, 0.02, p.y);
-  const land = forest ? mix(vec3(0.16, 0.095, 0.045), vec3(0.09, 0.15, 0.035), smoothstep(0.42, 0.62, blot)) : mix(vec3(0.62, 0.36, 0.19), vec3(0.5, 0.4, 0.17), smoothstep(0.5, 0.66, blot)), below = forest ? vec3(0.3, 0.2, 0.09) : vec3(0.6, 0.5, 0.33), base = mix(below, land, smoothstep(0.05, forest ? 0.4 : 0.9, p.y)).mul(fine.mul(0.8).add(0.65)).mul(mix(1, 0.6, wet)).toVar();
-  m.colorNode = vec4(base, 1); m.roughnessNode = mix(0.95, 0.45, wet.mul(smoothstep(-0.05, 0.03, p.y))); m.metalnessNode = float(0); m.normalNode = transformNormalToView(normalize(vec3(s.x.mul(0.7), 1, s.y.mul(0.7)))); m.emissiveNode = base.mul(caustics(masks, p, p.y.negate())).mul(F.sunColor as N).mul(saturate((F.sunDir as N).y)).mul(forest ? 0.07 : 0.16); return m;
+/** River bed, banks and the rolling land behind them, splatted from scans by height and moisture. */
+export function riverbedMaterial(t: Textures, phase: PhaseId): MeshStandardNodeMaterial {
+  const m = new MeshStandardNodeMaterial({ side: DoubleSide }); /* the mirror camera sees banks from below */ m.name = 'Riverbed'; m.userData.scrolls = true; const masks = texture(t.masks) as N, z = (F.scroll as N).sub(positionLocal.z), x = positionLocal.x, R = RIVERS[phase];
+  const height = (x: N, z: N): N => { const g = (n: number, l: number): N => masks.sample(vec2(x, z).mul(tile(n))).level(l).g.sub(0.5); return riverHeight(R, x, z).add(g(38, 1).mul(0.5)).add(g(150, 1).mul(0.2)); };
+  const y0 = height(x, z), e = 0.9; m.positionNode = vec3(x, y0, positionLocal.z); const n = varying(normalize(vec3(y0.sub(height(x.add(e), z)), e, height(x, z.add(e)).sub(y0))));
+  const p = trackPosition, blot = masks.sample(p.xz.mul(tile(57))).g, wide = masks.sample(p.xz.mul(tile(11))).g, wet = smoothstep(0.42, 0.03, p.y.add(blot.sub(0.5).mul(0.35))), G = (id: ScanId, r = 330): Surface => ground(t.albedo, t.relief, id, p, r, 1.1);
+  const lawn = smoothstep(0.42, 0.6, blot.mul(0.6).add(wide.mul(0.4))), sand = G(phase === 'sao-francisco' ? 'sandstone' : 'soil'), land = phase === 'sao-francisco' ? blend(sand, G('soil', 290), lawn) : blend(sand, G('grass', 170), lawn.add(smoothstep(0.5, 1.6, p.y).mul(0.4)));
+  const tint = { laguna: vec3(0.82, 0.8, 0.72), amazonia: vec3(0.52, 0.45, 0.36), 'sao-francisco': vec3(0.78, 0.6, 0.46) }[phase], far = smoothstep(60, 260, abs(p.x)), forest = vec3(0.035, 0.05, 0.02).mul(wide.mul(1.6).add(0.3)), base = mix(land.color.mul(tint), forest, far.mul(phase === 'sao-francisco' ? 0.35 : 0.8)).mul(blot.mul(0.6).add(0.7)).mul(mix(1, 0.4, wet)).toVar();
+  m.colorNode = vec4(base, 1); m.roughnessNode = mix(land.rough.max(0.6), 0.5, wet); m.metalnessNode = float(0); m.normalNode = transformNormalToView(normalize(n.add(land.normal))); m.emissiveNode = base.mul(caustics(masks, p, p.y.negate())).mul(F.sunColor as N).mul(saturate((F.sunDir as N).y)).mul(0.14); return m;
+}
+/** Ranges on the horizon. They never get closer, so they live in camera space and only the haze changes. */
+export function mountainMaterial(t: Textures): MeshStandardNodeMaterial {
+  const m = new MeshStandardNodeMaterial(); m.name = 'Serra'; m.userData.still = true; const p = positionLocal, n = normalWorldGeometry, vc = (vertexColor() as N).rgb, s = scan(t.albedo, t.relief, 'moss', p, n, 5, 1.3), sun = (texture(t.masks) as N).sample(p.xz.div(3300).add((F.time as N).mul(0.0006))).level(2).g;
+  // patches of sunlight sliding over the slopes under broken cloud
+  m.colorNode = vec4(vc.mul(luminance(variation(s, 'moss')).mul(0.6).add(0.4)).mul(smoothstep(0.42, 0.58, sun).mul(0.75).add(0.4)), 1); m.normalNode = transformNormalToView(s.normal); m.roughnessNode = float(0.95); m.metalnessNode = float(0); return m;
 }
 /** Leaf cards: crown-shaped normals, light glowing through the blades, wind that grows with height. */
-export function foliageMaterial(atlas: Texture): MeshStandardNodeMaterial {
+export function foliageMaterial(atlas: Texture, masks: Texture): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial({ side: DoubleSide }); m.name = 'Foliage'; m.userData.scrolls = true; const tex = texture(atlas) as N, t = F.time as N, w = positionLocal, track = (F.scroll as N).sub(w.z);
   const gust = sin(track.mul((Math.PI * 2 * 24) / SCROLL_PERIOD).add(w.x.mul(0.21)).add(t.mul(1.3))), flutter = sin(track.mul((Math.PI * 2 * 260) / SCROLL_PERIOD).add(w.x.mul(2.3)).add(w.y.mul(1.9)).add(t.mul(4.1))), amp = smoothstep(0.2, 14, w.y); m.positionNode = w.add(vec3(gust.mul(0.22).mul(amp).add(flutter.mul(0.035)), flutter.mul(0.03), flutter.mul(0.03)));
-  const mip = max(fwidth(uv().x), fwidth(uv().y)).mul(1024).log2().max(0); m.opacityNode = tex.a.mul(mip.mul(0.16).add(1)); m.alphaTest = 0.42; const c = tex.rgb.mul((vertexColor() as N).rgb).toVar(); m.colorNode = c; m.roughnessNode = float(0.62); m.metalnessNode = float(0); m.normalNode = transformNormalToView(normalWorldGeometry);
-  const V: N = positionViewDirection, L: N = cameraViewMatrix.transformDirection(F.sunDir as N), through = pow(saturate(dot(V, L.negate())), 3).mul(0.5).add(0.12); m.emissiveNode = c.mul(vec3(1.15, 1.25, 0.45)).mul(F.sunColor as N).mul(through).mul(0.16).mul(luminance((vertexColor() as N).rgb).clamp(0.2, 1)); return m;
+  const mip = max(fwidth(uv().x), fwidth(uv().y)).mul(1024).log2().max(0); m.opacityNode = tex.a.mul(mip.mul(0.1).add(1)); /* hashed cut-off: minified needles average to partial coverage, which TRAA resolves into soft edges */ m.alphaTestNode = mix(0.42, interleavedGradientNoise(screenCoordinate.xy.add((F.time as N).mul(60).mod(64).floor().mul(5.588))).mul(0.8).add(0.1), saturate(mip.sub(0.5).mul(0.6)).mul(F.hashed as N)); const raw = tex.rgb.mul((vertexColor() as N).rgb), age = (texture(masks) as N).sample(vec2(w.x.add(w.z.mul(0.7)), w.y).mul(0.11)).g, c = mix(vec3(luminance(raw)), raw, 0.8).mul(mix(vec3(0.62, 0.7, 0.55), vec3(1.05, 0.92, 0.62), smoothstep(0.35, 0.7, age))).mul(0.62).toVar(); m.colorNode = c; m.roughnessNode = float(0.92); m.metalnessNode = float(0); m.normalNode = transformNormalToView(normalWorldGeometry);
+  const V: N = positionViewDirection, L: N = cameraViewMatrix.transformDirection(F.sunDir as N), through = pow(saturate(dot(V, L.negate())), 5).mul(0.42).add(pow(saturate(dot(V, L.negate())), 2).mul(0.2)).add(0.03); m.emissiveNode = c.mul(c.add(0.35)).mul(vec3(1.75, 1.9, 0.6)).mul(F.sunColor as N).mul(through).mul(0.24).mul(luminance((vertexColor() as N).rgb).clamp(0.2, 1)); return m;
 }
 export type Motion = 'idle' | 'flap' | 'snake' | 'swim' | 'dolphin';
 /** Animals. Regular meshes (not instanced), so motion happens in object space; every individual gets its own beat through userData.beat. */
@@ -71,24 +64,12 @@ export function faunaMaterial(t: Textures, motion: Motion, { coat = 1, joint = 0
   // short fur catches the sky at grazing angles
   m.emissiveNode = base.mul(F.skyColor as N).mul(pow(saturate(dot(normalView, positionViewDirection)).oneMinus(), 3)).mul(0.5 * coat); return m;
 }
-export function seabedMaterial(t: Textures): MeshStandardNodeMaterial {
-  const m = new MeshStandardNodeMaterial(); m.name = 'Seabed'; m.userData.scrolls = true;
-  const masks = texture(t.masks) as N, sand = texture(t.sand) as N, z = (F.scroll as N).sub(positionLocal.z);
-  m.positionNode = vec3(positionLocal.x, seabedHeight(positionLocal.x, z, masks), positionLocal.z);
-  const p = trackPosition, depth = p.y.negate(), s = sand.sample(p.xz.mul(tile(230))).xyz.mul(2).sub(1), blot = masks.sample(p.xz.mul(tile(21))).g;
-  const base = mix(vec3(0.86, 0.71, 0.49), vec3(0.5, 0.47, 0.36), smoothstep(1, 5, depth)).mul(blot.mul(0.55).add(0.72)).mul(mix(1, vec3(0.42, 0.55, 0.4), smoothstep(0.56, 0.7, blot).mul(0.7)));
-  m.colorNode = vec4(base, 1); m.roughnessNode = float(0.95); m.metalnessNode = float(0);
-  m.normalNode = transformNormalToView(normalize(vec3(s.x.mul(0.9), 1, s.y.mul(0.9))));
-  m.emissiveNode = base.mul(caustics(masks, p, depth)).mul(F.sunColor as N).mul(saturate((F.sunDir as N).y)).mul(0.2);
-  return m;
-}
-
-/** Physically based specular with a two-tone diffuse ramp: the character reads as drawn but sits in the same light. */
-class ToonPhysicalLightingModel extends (PhysicalLightingModel as N) {
+/** Wrapped diffuse: skin and cloth let light bleed past the terminator, the way scattering materials do. */
+class WrappedPhysicalLightingModel extends (PhysicalLightingModel as N) {
   direct(input: N, builder: N): void {
     const { lightDirection, lightColor, reflectedLight } = input, before = reflectedLight.directDiffuse.toVar();
     super.direct(input, builder);
-    const nl = dot(normalView, lightDirection), ramp = smoothstep(-0.18, 0.3, nl).mul(0.62).add(smoothstep(0.35, 0.75, nl).mul(0.3));
+    const nl = dot(normalView, lightDirection), ramp = saturate(nl.add(0.16).div(1.16));
     reflectedLight.directDiffuse.assign(before.add(lightColor.mul(ramp).mul((BRDF_Lambert as N)({ diffuseColor: diffuseColor.rgb }))));
   }
 }
@@ -138,10 +119,10 @@ export function runnerMaterial(): MeshStandardNodeMaterial {
 }
 export function characterMaterial(rim = 1): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial(); m.name = 'Character'; const rm = uv(), c = (vertexColor() as N).rgb;
-  (m as N).setupLightingModel = () => new (ToonPhysicalLightingModel as N)();
-  m.colorNode = vec4(c, 1); m.roughnessNode = rm.x.clamp(0.05, 1); m.metalnessNode = rm.y;
+  (m as N).setupLightingModel = () => new (WrappedPhysicalLightingModel as N)();
+  m.colorNode = vec4(mix(vec3(luminance(c)), c, 0.84).mul(0.9), 1); m.roughnessNode = rm.x.clamp(0.05, 1); m.metalnessNode = rm.y;
   const nv = saturate(dot(normalView, positionViewDirection)), sunView: N = cameraViewMatrix.transformDirection(F.sunDir as N), edge = smoothstep(0.62, 0.82, nv.oneMinus()), side = saturate(dot(normalView, sunView).mul(0.5).add(0.62));
-  m.emissiveNode = (F.sunColor as N).mul(0.16).add(vec3(0.05, 0.3, 0.32)).mul(edge).mul(side).mul(c.add(0.25)).mul(rim).add(vec3(1, 0.2, 0.15).mul(heroFlash).mul(0.6));
+  m.emissiveNode = (F.sunColor as N).mul(0.13).mul(pow(saturate(dot(positionViewDirection, sunView.negate()).add(0.35)), 2)).add((F.skyColor as N).mul(0.12)).mul(edge).mul(side).mul(c.add(0.12)).mul(rim).add(vec3(1, 0.2, 0.15).mul(heroFlash).mul(0.6));
   return m;
 }
 /** Rivals and vehicles: glossier, no toon ramp for hard surfaces. */

@@ -1,12 +1,12 @@
-import { FloatType, HalfFloatType, Layers, NodeMaterial, PerspectiveCamera, QuadMesh, RenderPipeline, RenderTarget, Vector2, Vector3, type Scene, type WebGPURenderer } from 'three/webgpu';
-import { positionView, Fn, If, Loop, agxToneMapping, atan, builtinAOContext, builtinShadowContext, convertToTexture, exp, float, floor, fract, hash, interleavedGradientNoise, isBackgroundDepth, log2, luminance, max, min, mix, mrt, normalView, packNormalToRGB, pass, pow, rand, sRGBTransferOETF, sample, saturate, screenCoordinate, screenUV, smoothstep, texture, texture3D, uniform, unpackRGBToNormal, uv, vec2, vec3, vec4 } from './tsl.ts';
+import { FloatType, HalfFloatType, Layers, Matrix4, NodeMaterial, PerspectiveCamera, QuadMesh, RenderPipeline, RenderTarget, Vector2, Vector3, type Scene, type Texture, type WebGPURenderer } from 'three/webgpu';
+import { abs, dot, normalize, perspectiveDepthToViewZ, positionView, Fn, If, Loop, agxToneMapping, atan, builtinAOContext, builtinShadowContext, convertToTexture, exp, float, floor, fract, hash, interleavedGradientNoise, isBackgroundDepth, log2, luminance, max, min, mix, mrt, normalView, packNormalToRGB, pass, pow, rand, sRGBTransferOETF, sample, saturate, screenCoordinate, screenUV, smoothstep, texture, texture3D, uniform, unpackRGBToNormal, uv, vec2, vec3, vec4 } from './tsl.ts';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { sss } from 'three/addons/tsl/display/SSSNode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { lut3D } from 'three/addons/tsl/display/Lut3DNode.js';
-import { F, materialVelocity, type N } from './frame.ts';
+import { B, F, SCROLL_PERIOD, materialVelocity, type N } from './frame.ts';
 import { buildLut } from './lut.ts';
 import type { Quality } from './quality.ts';
 import { LAYER_BEAUTY, LAYER_PREPASS } from './water.ts';
@@ -34,11 +34,11 @@ export class Pipeline {
   private pipe: RenderPipeline; private exposure: AutoExposure | null = null; private disposables: { dispose(): void }[] = [];
   /** Screen-space occlusion (GTAO x contact shadow) that the water samples explicitly. */
   occlusion: N | null = null;
-  readonly sunScreen = uniform(new Vector3()); readonly flash = uniform(0); readonly blurScale = uniform(1); readonly ev = uniform(0);
+  readonly sunScreen = uniform(new Vector3()); readonly flash = uniform(0); readonly blurScale = uniform(1); readonly ev = uniform(0); private readonly invViewProj = uniform(new Matrix4()); private readonly eye = uniform(new Vector3()); private readonly near = uniform(0.25); private readonly far = uniform(9000);
   private first = true; private lut = buildLut(); private tmp = new Vector3(); private size = new Vector2();
-  private prePass: N = null; private scenePass: N = null;
+  private masks: N; private prePass: N = null; private scenePass: N = null;
 
-  constructor(private renderer: WebGPURenderer, private scene: Scene, private camera: PerspectiveCamera, private sun: N) { this.pipe = new RenderPipeline(renderer); this.pipe.outputColorTransform = false; }
+  constructor(private renderer: WebGPURenderer, private scene: Scene, private camera: PerspectiveCamera, private sun: N, masks: Texture) { this.masks = texture(masks); this.pipe = new RenderPipeline(renderer); this.pipe.outputColorTransform = false; }
 
   /** Step 1: geometry pre-pass and screen-space occlusion. Must run before the water material is created. */
   prepare(q: Quality): void {
@@ -64,7 +64,7 @@ export class Pipeline {
   /** Step 2: everything after the HDR scene. */
   build(q: Quality): void {
     const { camera } = this, sc = this.scenePass, pre = this.prePass, k = F.factor as N, depth = pre.getTextureNode('depth'), velocity = pre.getTextureNode('velocity');
-    if (!q.taa) sc.setMRT(null);
+    if (!q.taa) sc.setMRT(null); F.hashed.value = q.taa ? 1 : 0;
     let color: N = sc.getTextureNode();
     if (q.taa) { const t: N = traa(color, depth, velocity, camera); t.useSubpixelCorrection = false; this.disposables.push(t); color = t.getTextureNode ? t : color; color = convertToTexture(t.getTextureNode()); (color as N).passNode ??= t; }
     const resolved = color;
@@ -87,22 +87,38 @@ export class Pipeline {
       color = convertToTexture(mb.setName ? mb : mb); (color as N).name = 'MotionBlur'; this.disposables.push(color as N);
     }
 
-    let rays: N = null;
-    if (q.godrays) {
-      const mask: N = Fn(() => {
-        const s = this.sunScreen as N, p = uv(), d = s.xy.sub(p).mul(0.85).div(22), noise = interleavedGradientNoise(screenCoordinate.xy), acc = float(0).toVar(), decay = float(1).toVar(), at = p.add(d.mul(noise)).toVar();
-        Loop({ start: 0, end: 22, type: 'int', name: 'g' }, () => { const zz = depth.sample(at).level(0).r, inside = at.x.greaterThan(0).and(at.x.lessThan(1)).and(at.y.greaterThan(0)).and(at.y.lessThan(1)), sky = isBackgroundDepth(zz).and(inside).select(1, 0), lum = min(luminance(sc.getTextureNode().sample(at).level(0).rgb), 6); acc.addAssign(sky.mul(lum).mul(decay)); decay.mulAssign(0.955); at.addAssign(d); });
-        const fall = exp(s.xy.sub(p).mul(vec2(1.6, 1)).length().mul(-2.6)); return vec4(vec3(acc.div(22).mul(fall).mul(s.z)), 1);
+    // ground mist marched through a thin slab over the water, carved into shafts by whatever stands between the camera and the sun
+    let mist: N = null;
+    if (q.mist > 0) {
+      const world = (p: N, z: N): N => { const h = (this.invViewProj as N).mul(vec4(p.x.mul(2).sub(1), p.y.mul(-2).add(1), z, 1)); return h.xyz.div(h.w); };
+      const march: N = Fn(() => {
+        const p = uv(), zz = depth.sample(p).level(0).r, far = isBackgroundDepth(zz), o = this.eye as N, hit = world(p, far.select(0.5, zz)), d = normalize(hit.sub(o)).toVar(), len = far.select(900, hit.sub(o).length()).min(900).toVar(), noise = interleavedGradientNoise(screenCoordinate.xy.add((F.time as N).mul(60).mod(64).floor().mul(5.588)));
+        // radial occlusion towards the sun
+        const s = this.sunScreen as N, step = s.xy.sub(p).mul(0.8).div(16), at = p.add(step.mul(noise)).toVar(), open = float(0).toVar();
+        Loop({ start: 0, end: 16, type: 'int', name: 'g' }, () => { const inside = at.x.greaterThan(0).and(at.x.lessThan(1)).and(at.y.greaterThan(0)).and(at.y.lessThan(1)); open.addAssign(isBackgroundDepth(depth.sample(at).level(0).r).and(inside).select(1, 0)); at.addAssign(step); });
+        const shaft = mix(0.55, open.div(16).pow(1.4).mul(1.7), s.z), mu = dot(d, F.sunDir as N), glow = float(0.42).div(pow(float(1.49).sub(mu.mul(1.4)), 1.5)).mul(0.5).add(0.12);
+        const H = (B.mist as N).y, top = H.mul(3.2), t1 = d.y.greaterThan(0).select(top.sub(o.y).max(0).div(max(d.y, 1e-4)), o.y.div(max(d.y.negate(), 1e-4))).min(len), T = float(1).toVar(), acc = float(0).toVar();
+        Loop({ start: 0, end: q.mist, type: 'int', name: 'n' }, ({ n }: N) => {
+          const a = float(n).add(noise).div(q.mist), t = a.mul(a).mul(t1), dt = a.mul(2).div(q.mist).mul(t1), w = o.add(d.mul(t)), xz = vec2(w.x, (F.scroll as N).sub(w.z)), wind = vec2((F.time as N).mul(0.0016), (F.time as N).mul(0.0008));
+          const puff = this.masks.sample(xz.mul(14 / SCROLL_PERIOD).add(wind)).level(0).g.mul(0.62).add(this.masks.sample(xz.yx.mul(47 / SCROLL_PERIOD).add(vec2(w.y.mul(0.012), 0)).sub(wind.mul(2.3))).level(0).g.mul(0.38));
+          // lanes stay readable: the mist gathers along the banks and in the distance
+          const clearing = mix(smoothstep(4, 22, abs(w.x)), 1, smoothstep(90, 320, t)).mul(0.9).add(0.1), rho = smoothstep(0.44, 0.68, puff).mul(exp(max(w.y, 0).div(H).negate())).mul(clearing).mul(smoothstep(6, 40, t)).mul((B.mist as N).x).mul(0.02), tr = exp(rho.mul(dt).negate()); acc.addAssign(T.mul(float(1).sub(tr))); T.mulAssign(tr);
+        });
+        // thin beams in clear air as well
+        const beam = shaft.mul(s.z).mul(exp(s.xy.sub(p).mul(vec2(1.6, 1)).length().mul(-2.6))).mul(0.03);
+        return vec4((F.sunColor as N).mul(glow).mul(shaft).mul(0.24).add((F.skyColor as N).mul(0.5)).mul(acc).add((F.sunColor as N).mul(beam)), T);
       })();
-      rays = convertToTexture(mask, null, null, { resolutionScale: 0.5 } as N); (rays as N).name = 'GodRays'; this.disposables.push(rays);
+      mist = convertToTexture(march, null, null, { resolutionScale: 0.5, type: HalfFloatType } as N); (mist as N).name = 'Nevoa'; this.disposables.push(mist);
     }
 
     const tex = convertToTexture(color), glow: N = q.bloom ? bloom(tex, 0.16, 0.62, 1.4) : null; if (glow) this.disposables.push(glow);
     const composite: N = Fn(() => {
       const p = uv(), c0 = p.sub(0.5), rad = c0.mul(vec2(1.25, 1)).length().mul(2), hi = smoothstep(0.62, 1.05, k), ca = c0.mul(rad.mul(rad)).mul(hi).mul(0.0055);
       const hdr = vec3((tex as N).sample(p.add(ca)).r, (tex as N).sample(p).g, (tex as N).sample(p.sub(ca)).b).toVar();
-      if (glow) hdr.addAssign(glow.rgb); if (rays) hdr.addAssign((F.sunColor as N).mul(rays.r).mul(0.08));
-      const avg = pow(2, this.exposure!.current.sample(vec2(0.5)).level(0).r as N), exposure = float(0.37).div(max(avg, 0.02)).clamp(0.12, 3.2).mul(pow(2, this.ev as N));
+      if (glow) hdr.addAssign(glow.rgb); if (mist) { // depth-aware upsample keeps the half-resolution mist off nearby silhouettes
+        const z0 = perspectiveDepthToViewZ(depth.sample(p).level(0).r, this.near, this.far).toVar(), sum = vec4(0).toVar(), w = float(1e-4).toVar(), px = vec2(1).div(F.resolution as N); for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const u = p.add(px.mul(vec2(x, y))), dz = abs(perspectiveDepthToViewZ(depth.sample(u).level(0).r, this.near, this.far).sub(z0)).div(max(abs(z0), 0.1)), k = exp(dz.mul(-24)).add(1e-3); sum.addAssign((mist as N).sample(u).mul(k)); w.addAssign(k); }
+        const f = sum.div(w).toVar(); hdr.assign(hdr.mul(f.a.clamp(0, 1)).add(f.rgb)); }
+      const avg = pow(2, this.exposure!.current.sample(vec2(0.5)).level(0).r as N), exposure = float(0.145).div(max(avg, 0.02)).clamp(0.12, 5).mul(pow(2, this.ev as N));
       hdr.mulAssign(exposure); const ldr = sRGBTransferOETF(agxToneMapping(max(hdr, 0) as N, float(1)) as N).toVar();
       const graded: N = (lut3D(vec4(saturate(ldr as N), 1) as N, texture3D(this.lut) as N, 32, float(1) as N) as N).rgb.toVar();
       // radial speed lines: only outside the central lane so obstacles stay clear
@@ -119,6 +135,7 @@ export class Pipeline {
   render(dt: number): void {
     const { camera } = this; camera.updateMatrixWorld();
     F.prevViewProj.value.copy(this.first ? F.viewProj.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse) : F.viewProj.value); F.viewProj.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.invViewProj.value.copy(F.viewProj.value).invert(); this.eye.value.copy(camera.position); this.near.value = camera.near; this.far.value = camera.far;
     const s = this.tmp.copy(F.sunDir.value).multiplyScalar(1000).add(camera.position), front = camera.getWorldDirection(new Vector3()).dot(F.sunDir.value); s.project(camera); this.sunScreen.value.set(s.x * 0.5 + 0.5, 0.5 - s.y * 0.5, Math.max(0, front) ** 2);
     this.blurScale.value = Math.min(1.6, 1 / 60 / Math.max(dt, 1 / 240));
     this.renderer.getDrawingBufferSize(this.size); F.resolution.value.copy(this.size);

@@ -6,7 +6,6 @@ import type { PhaseId } from '../sim/phases.ts';
 import { LANE } from '../sim/track.ts';
 import { RIVERS, beachAt, groundHeight, halfWidth } from './river.ts';
 
-type RiverPhase = Exclude<PhaseId, 'laguna'>;
 /** How each species moves; numbers are rest-pose metres. */
 const MATERIALS = (t: Textures): Record<string, Material> => {
   const still = (root: number, joint: number, coat = 1) => faunaMaterial(t, 'idle', { root, joint, coat }), bird = (o: object) => faunaMaterial(t, 'flap', { coat: 0.25, ...o });
@@ -15,11 +14,13 @@ const MATERIALS = (t: Textures): Record<string, Material> => {
     arara: bird({ root: 0.045, joint: 0.25, rate: 9.5 }), tucano: bird({ root: 0.045, joint: 0.16, rate: 12 }), garca: bird({ root: 0.05, joint: 0.36, rate: 5.2, swing: 0.6 }), carcara: bird({ root: 0.055, joint: 0.28, rate: 6, swing: 0.45, lift: 0.16 }), asabranca: bird({ root: 0.035, joint: 0.14, rate: 17, swing: 0.8 }) };
 };
 interface Flock { kind: string; count: number; y: number; x: number; sway: number; speed: number; scale: number; spread: number }
-const FLOCKS: Record<RiverPhase, Flock[]> = {
+const FLOCKS: Record<PhaseId, Flock[]> = {
+  laguna: [{ kind: 'garca', count: 5, y: 3.4, x: -13, sway: 4, speed: 0.55, scale: 1.35, spread: 2.6 }, { kind: 'garca', count: 3, y: 8, x: 17, sway: 6, speed: 0.5, scale: 1.35, spread: 3 }],
   amazonia: [{ kind: 'arara', count: 5, y: 7.5, x: -9, sway: 6, speed: 0.7, scale: 1.7, spread: 2.1 }, { kind: 'garca', count: 4, y: 4.2, x: 12, sway: 3, speed: 0.55, scale: 1.35, spread: 3.2 }, { kind: 'tucano', count: 3, y: 9.5, x: 8, sway: 8, speed: 0.6, scale: 1.9, spread: 2.6 }, { kind: 'arara', count: 2, y: 13, x: 15, sway: 9, speed: 0.4, scale: 1.7, spread: 1.8 }],
   'sao-francisco': [{ kind: 'carcara', count: 2, y: 12, x: -8, sway: 10, speed: 0.6, scale: 2, spread: 6 }, { kind: 'asabranca', count: 9, y: 8, x: 9, sway: 7, speed: 0.72, scale: 1.8, spread: 1.5 }, { kind: 'garca', count: 3, y: 3.6, x: -13, sway: 2, speed: 0.5, scale: 1.35, spread: 3 }, { kind: 'carcara', count: 1, y: 7, x: 15, sway: 4, speed: 0.45, scale: 1.8, spread: 1 }],
 };
-const SHORE: Record<RiverPhase, { kind: string; n: [number, number]; scale: number }[]> = {
+const SHORE: Record<PhaseId, { kind: string; n: [number, number]; scale: number }[]> = {
+  laguna: [{ kind: 'capivara', n: [2, 5], scale: 1.4 }, { kind: 'capivara', n: [1, 2], scale: 1.3 }],
   amazonia: [{ kind: 'capivara', n: [2, 4], scale: 1.45 }, { kind: 'jacare', n: [1, 2], scale: 0.95 }, { kind: 'capivara', n: [1, 3], scale: 1.35 }, { kind: 'bugio', n: [1, 1], scale: 1.6 }],
   'sao-francisco': [{ kind: 'bode', n: [2, 4], scale: 1.3 }, { kind: 'jumento', n: [1, 2], scale: 1.2 }, { kind: 'tatu', n: [1, 2], scale: 1.9 }, { kind: 'calango', n: [2, 3], scale: 3.4 }],
 };
@@ -28,7 +29,7 @@ const SLOT = 34, LEAP = 2.1;
 /** Every living thing except the rival: shore animals tied to the track, flocks that drift past, fish and dolphins leaping alongside, and the ones that block the way. */
 export class Wildlife {
   readonly group = new Group(); private pool = new Map<string, { all: Mesh[]; used: number }>(); /** Highest point of a boulder, set by the world: lizards bask on top. */ perch: ((slot: number, side: number) => { x: number; y: number; at: number } | null) | null = null; count = 0;
-  constructor(kit: Kit, t: Textures, private phase: RiverPhase) {
+  constructor(kit: Kit, t: Textures, private phase: PhaseId) {
     const mats = MATERIALS(t); for (const [k, m] of kit.animals) { const n = k === 'asabranca' ? 9 : k === 'capivara' || k === 'bode' ? 12 : 8; this.pool.set(k, { used: 0, all: Array.from({ length: n }, (_, i) => { const c = new Mesh(m.geometry, mats[k]); c.name = k; c.frustumCulled = true; c.castShadow = c.receiveShadow = true; c.visible = false; c.userData.beat = i * 2.37 + k.length; this.group.add(c); return c; }) }); }
     // animated vertices leave the rest-pose bounds
     for (const p of this.pool.values()) { const g = p.all[0].geometry; g.computeBoundingSphere(); g.boundingSphere!.radius *= 1.4; }
@@ -48,7 +49,7 @@ export class Wildlife {
     });
     for (let j = 0; j < 3; j++) { // boto or dourado: a clean arc beside the lanes, never across them
       const boto = this.phase === 'amazonia', t = time / LEAP + j * 0.37, n = Math.floor(t), u = (t - n) * LEAP, h = (q: number) => hash(17 + j, n, q); if (h(1) < 0.35) continue; const side = h(2) < 0.5 ? -1 : 1, v0 = boto ? 5.4 : 5, y = -0.75 + v0 * u - 4.6 * u * u; if (y < -1.6) continue;
-      const m = this.take(boto ? 'boto' : 'dourado', side * (7.2 + h(3) * 4.5), y, -17 - h(4) * 16 + u * Math.min(9, visual * 0.3), boto ? 1 : 1.5); if (m) m.rotation.set(Math.atan2(v0 - 9.2 * u, 6.5), side * 0.25, side * 0.15);
+      const m = this.take(boto ? 'boto' : 'dourado', side * (7.2 + h(3) * 4.5), y, -17 - h(4) * 16 + u * Math.min(9, visual * 0.3), boto ? 1 : this.phase === 'laguna' ? 0.9 : 1.5); if (m) m.rotation.set(Math.atan2(v0 - 9.2 * u, 6.5), side * 0.25, side * 0.15);
     }
   }
   end(): void { this.count = 0; for (const p of this.pool.values()) { p.all.forEach((m, i) => { m.visible = i < p.used; }); this.count += p.used; } }

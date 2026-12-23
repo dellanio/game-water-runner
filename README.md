@@ -1,8 +1,8 @@
 # WaterRunner
 
-Runner incremental em 3D: de uma caminhada à velocidade da luz. Esta versão é a **slice 1**: um bioma, da caminhada a Mach 1, com o pipeline de render completo. Decisões, economia e limites estão em [`docs/spec.md`](docs/spec.md).
+Runner incremental em 3D: de uma caminhada à velocidade da luz. Esta versão é a **slice 1**: três rios, da caminhada a Mach 1, com o pipeline de render completo. Decisões, economia e limites estão em [`docs/spec.md`](docs/spec.md); a análise da referência visual e os prompts, em [`docs/visual-reference.md`](docs/visual-reference.md).
 
-![Mach 1](docs/shots/mach1.jpg)
+![Laguna](docs/shots/cheetah.jpg)
 
 ## Rodar
 ```sh
@@ -20,7 +20,7 @@ Usa WebGPU e cai para WebGL2 sozinho.
 | 1 a 4 | comprar melhoria |
 | P | tempo de GPU por passe |
 
-Parâmetros de URL: `?q=low|medium|high|ultra`, `?webgl` (força o fallback), `?manual` (modo de captura).
+Parâmetros de URL: `?fase=laguna|amazonia|sao-francisco`, `?q=low|medium|high|ultra`, `?webgl` (força o fallback), `?manual` (modo de captura).
 
 ## Medir numa GPU de verdade
 Abra o jogo, escolha a qualidade e aperte **P**: o painel mostra fps e milissegundos por passe (só em WebGPU, ou em WebGL2 com a extensão de timer).
@@ -31,4 +31,5 @@ Abra o jogo, escolha a qualidade e aperte **P**: o painel mostra fps e milissegu
 - `src/world`: streaming do cenário, personagem e rivais.
 - `tools`: geração dos assets (`npm run assets`) e capturas (`npm run shots`, com o `dev` aberto).
 
-Modelos e texturas são gerados por código. Única exceção: `sky.exr`, HDRI CC0 do pacote `@pmndrs/assets`.
+## Créditos
+Modelos, folhas, máscaras e céu são gerados por código. Rocha, solo, relva e casca (`public/assets/superficie_*.ktx2`) são escaneamentos **CC0** da [Poly Haven](https://polyhaven.com): sandstone_cracks, rock_05, mossy_rock, forrest_ground_03, aerial_grass_rock e bark_brown_02, baixados do pacote npm `aframe-enviropacks`.

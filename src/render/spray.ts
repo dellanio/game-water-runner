@@ -1,7 +1,7 @@
 import { AdditiveBlending, BufferAttribute, BufferGeometry, DoubleSide, Group, InstancedBufferGeometry, Mesh, MeshBasicNodeMaterial, NormalBlending, PlaneGeometry } from 'three/webgpu';
 import { Fn, abs, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, dot, exp, float, floor, fract, hash, instanceIndex, max, min, mix, normalWorld, normalize, positionLocal, positionWorld, pow, saturate, sin, smoothstep, sqrt, texture, transformNormalToView, uv, varying, vec2, vec3, vec4 } from './tsl.ts';
 import { softParticles } from 'three/addons/tsl/utils/SoftParticles.js';
-import { F, type N } from './frame.ts';
+import { B, F, type N } from './frame.ts';
 import type { Textures } from './materials.ts';
 import { LAYER_BEAUTY, LAYER_PREPASS } from './water.ts';
 
@@ -10,7 +10,7 @@ const wing: N = smoothstep(0.2, 0.74, F.factor as N);
 const grounded: N = smoothstep(1.6, 0.0, (F.runner as N).y);
 
 /** Water lit by the sun (forward-scattering) and by the sky IBL average. */
-const waterLight: N = (dir: N, thickness: N) => { const mu = dot(dir, F.sunDir as N), s = F.sunColor as N, k = F.skyColor as N; return s.mul(0.24).add(k.mul(0.62)).add(s.mul(pow(saturate(mu), 6)).mul(0.5).mul(thickness.oneMinus())); };
+const waterLight: N = (dir: N, thickness: N) => { const mu = dot(dir, F.sunDir as N), s = F.sunColor as N, k = F.skyColor as N; return s.mul(saturate((F.sunDir as N).y).mul(0.2).add(0.05)).add(k.mul(0.6)).add(s.mul(pow(saturate(mu), 8).mul(0.62).add(pow(saturate(mu), 2).mul(0.1))).mul(thickness.mul(0.75).oneMinus())); };
 
 /** One spray sheet per side: a curved fan peeling off the feet, shredded by noise at its rim. */
 function sheet(t: Textures, side: number, layer: number): Mesh[] {
@@ -21,10 +21,12 @@ function sheet(t: Textures, side: number, layer: number): Mesh[] {
   const open = pow(u, 0.72), y = v.mul(height).mul(sin(open.mul(2.25).min(1.75))).mul(1.02).add(flap.mul(v)), x = float(0.12).add(open.mul(reach).mul(v.mul(0.5).add(0.55))).add(flap.mul(0.6));
   m.positionNode = vec3((F.runner as N).x.add(x.mul(side)), y.add(0.015), u.mul(u).mul(back).add(v.mul(u).mul(0.7)).add(0.05));
   const stream = vec2(u.mul(1.15).sub(T.mul(mix(1.1, 2.6, k))), v.mul(0.62).add(layer * 0.31 + side * 0.17)), n1 = masks.sample(stream).g, n2 = masks.sample(stream.mul(vec2(0.9, 5.2)).add(vec2(T.mul(-0.5), 0.4))).g, n3 = masks.sample(stream.mul(vec2(3.1, 9)).add(vec2(T.mul(-0.9), 0.1))).g;
-  const rim = u.mul(0.62).add(v.mul(v).mul(0.56)), body = n1.mul(0.5).add(n2.mul(0.45)).add(n3.mul(0.3)), edge = body.add(0.16).sub(rim), a = smoothstep(-0.05, 0.07, edge), lip = smoothstep(-0.03, 0.02, edge).mul(smoothstep(0.17, 0.04, edge)), streak = smoothstep(0.44, 0.66, n2.mul(0.6).add(n3.mul(0.4)));
+  const rim = u.mul(0.62).add(v.mul(v).mul(0.56)), body = n1.mul(0.5).add(n2.mul(0.45)).add(n3.mul(0.3)), edge = body.add(0.07).sub(rim), a = smoothstep(-0.05, 0.07, edge), lip = smoothstep(-0.03, 0.02, edge).mul(smoothstep(0.17, 0.04, edge)), streak = smoothstep(0.47, 0.64, n2.mul(0.55).add(n3.mul(0.45)));
+  // cheap self-shadowing: brighter where the sheet thins out towards the sun
+  const relief = saturate(n2.sub(masks.sample(stream.mul(vec2(0.9, 5.2)).add(vec2(T.mul(-0.5).add(0.012), 0.43))).g).mul(3.2).add(0.62));
   const view = normalize(positionWorld.sub(cameraPosition)), thick = saturate(a.mul(0.7).add(v.oneMinus().mul(0.4)));
-  m.colorNode = Fn(() => { const teal = vec3(0.05, 0.46, 0.52), c = mix(teal, vec3(1), saturate(streak.mul(0.75).add(lip).add(smoothstep(0.3, 0, v).mul(0.5)))); return vec4(waterLight(view, thick).mul(c).mul(1.08), 1); })();
-  m.opacityNode = softParticles({ opacity: a.mul(mix(0.5, 0.95, saturate(streak.mul(0.6).add(lip)))).mul(smoothstep(0, 0.05, u)).mul(smoothstep(0.02, 0.16, k)).mul(grounded).mul(smoothstep(1, 0.82, u)), distance: 0.35 } as N);
+  m.colorNode = Fn(() => { const body = (B.shallow as N).mul(1.6).add(vec3(0.1, 0.12, 0.12)), c = mix(body, vec3(0.92, 0.94, 0.95), saturate(streak.mul(0.75).add(lip).add(smoothstep(0.3, 0, v).mul(0.5)))); return vec4(waterLight(view, thick).mul(c).mul(relief), 1); })();
+  m.opacityNode = softParticles({ opacity: a.mul(mix(0.12, 0.8, saturate(streak.mul(0.7).add(lip)))).mul(smoothstep(0, 0.05, u)).mul(smoothstep(0.02, 0.16, k)).mul(grounded).mul(smoothstep(1, 0.82, u)), distance: 0.35 } as N);
   const mesh = new Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 20 + layer; mesh.layers.set(LAYER_BEAUTY); mesh.name = 'Asa';
   // solid parts also write "no motion" to the pre-pass, otherwise TAA and motion blur smear them with the water behind
   const pm = new MeshBasicNodeMaterial({ depthWrite: false, side: DoubleSide }); pm.name = 'Spray prepass'; pm.userData.still = true; pm.fog = false; pm.positionNode = m.positionNode; pm.normalNode = transformNormalToView(vec3(0, 1, 0)); pm.colorNode = vec4(0, 0, 0, 1); pm.maskNode = a.mul(smoothstep(0.02, 0.16, k)).mul(grounded).greaterThan(0.45);
@@ -40,14 +42,14 @@ function droplets(count: number): Mesh {
   const isRim = h(4).lessThan(0.6), pw = r(1), vx = isRim.select(mix(1.4, 7.6, wing).mul(pw.mul(0.55).add(0.5)), mix(0.5, 3.4, wing).mul(r(2))), vy = mix(1.9, 8.6, wing).mul(r(3).mul(0.65).add(0.35)).mul(isRim.select(pw.mul(0.4).add(0.65), 0.6)), vz = mix(0.7, 6.5, k).mul(r(4).mul(0.9).add(0.35));
   const drag = float(1).sub(exp(age.mul(-1.5))).div(1.5), lag = (F.runner as N).x.sub((F.runnerPrev as N).x).div(max(F.dt as N, 0.001)).mul(age).mul(0.8);
   const wob = sin(age.mul(9).add(h(5).mul(20))).mul(0.07), c: N = vec3((F.runner as N).x.sub(lag).add(side.mul(vx.mul(drag).add(0.1))).add(wob), vy.mul(drag).sub(age.mul(age).mul(6.2)).add(0.04), vz.mul(age).add(0.05));
-  const size = mix(0.01, 0.034, r(6).pow(3)).mul(mix(0.85, 1.7, wing)).mul(smoothstep(0, 0.05, age)).mul(smoothstep(1, 0.6, age.div(life))), vel: N = vec3(side.mul(vx), vy.sub(age.mul(12.4)), vz);
+  const size = mix(0.007, 0.028, r(6).pow(4)).mul(mix(0.85, 1.7, wing)).mul(smoothstep(0, 0.05, age)).mul(smoothstep(1, 0.6, age.div(life))), vel: N = vec3(side.mul(vx), vy.sub(age.mul(12.4)), vz);
   const alive = smoothstep(0.05, 0.4, k).mul(1.02).greaterThan(h(8)).and(c.y.greaterThan(-0.02)).select(1, 0).mul(grounded.greaterThan(0.3).select(1, 0));
   m.vertexNode = Fn(() => {
     const vp = cameraViewMatrix.mul(vec4(c, 1)).toVar(), sv = cameraViewMatrix.mul(vec4(vel, 0)).xy, sp = max(sv.length(), 0.001), d = sv.div(sp), stretch = min(sp.mul(0.34), 3.4).add(1), q = positionLocal.xy;
     vp.xy.addAssign(d.mul(q.y.mul(stretch)).add(vec2(d.y, d.x.negate()).mul(q.x)).mul(size).mul(alive)); return cameraProjectionMatrix.mul(vp);
   })();
   const q = uv().sub(0.5).mul(2), rr = dot(q, q), view = varying(normalize(c.sub(cameraPosition))), glint = smoothstep(0.35, 0, q.sub(vec2(-0.25, 0.3)).length());
-  m.colorNode = vec4(waterLight(view, float(0.2)).mul(mix(vec3(0.62, 0.95, 0.97), vec3(1), rr)).add((F.sunColor as N).mul(glint).mul(0.3)), 1); m.opacityNode = smoothstep(1, 0.55, rr).mul(0.85);
+  m.colorNode = vec4(waterLight(view, float(0.2)).mul(mix(vec3(0.75, 0.8, 0.8), vec3(1.25), rr)).add((F.sunColor as N).mul(glint).mul(0.3)), 1); m.opacityNode = smoothstep(1, 0.7, rr).mul(mix(0.22, 0.8, rr)).add(glint.mul(0.5)).min(0.9);
   const mesh = new Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 24; mesh.layers.set(LAYER_BEAUTY); mesh.name = 'Gotas'; return mesh;
 }
 

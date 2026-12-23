@@ -1,6 +1,6 @@
 // Deterministic captures + per-pass GPU timings. Usage: npm run shots -- [name...] [--webgl] [--size=1280x720] [--q=high] [--url=...] [--out=dir]
 import { createRequire } from 'node:module'; import { execSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path';
-const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1] ?? d, only = process.argv.slice(2).filter((a) => !a.startsWith('--')), webgl = process.argv.includes('--webgl');
+const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1] ?? d, only = process.argv.slice(2).filter((a) => !a.startsWith('--')), webgl = process.argv.includes('--webgl'), clean = process.argv.includes('--limpo');
 const require = createRequire(import.meta.url); let pw; try { pw = require('playwright'); } catch { pw = require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); }
 const [w, h] = arg('size', '1280x720').split('x').map(Number), out = arg('out', 'docs/shots'), url = arg('url', 'http://localhost:5173/'), q = arg('q', 'high'), settle = +arg('settle', 10); fs.mkdirSync(out, { recursive: true });
 const K = 1 / 3.6;
@@ -10,13 +10,14 @@ const SHOTS = {
   portal: { v: 70 * K, sim: 300, sun: 1.0, row: 'portal' }, reef: { v: 70 * K, sim: 300, sun: 1.0, row: 'reef' },
   amazonia: { fase: 'amazonia', v: 64 * K, sim: 420, sun: 1.2 }, sucuri: { fase: 'amazonia', v: 60 * K, sim: 300, sun: 0.9, row: 'reef' }, onca: { fase: 'amazonia', v: 76 * K, sim: 460, sun: 1.5, rival: ['onca', -11] }, jacare: { fase: 'amazonia', v: 50 * K, sim: 500, sun: 1.0, row: 'jacare' }, margem: { fase: 'amazonia', v: 30 * K, sim: 700, sun: 1.1, cam: { pos: [2, 2.6, 4], look: [18, 3.2, -16], fov: 52 } },
   canion: { fase: 'sao-francisco', v: 64 * K, sim: 420, sun: 1.2 }, carcara: { fase: 'sao-francisco', v: 66 * K, sim: 620, sun: 0.8, rival: ['carcara', -11] }, barca: { fase: 'sao-francisco', v: 50 * K, sim: 300, sun: 1.0, row: 'barca' }, praia: { fase: 'sao-francisco', v: 30 * K, sim: 900, sun: 1.1, cam: { pos: [-2, 2.6, 4], look: [-20, 3, -16], fov: 52 } },
+  ceu: { v: 34 * K, sim: 60, sun: 0.9, cam: { pos: [0, 9, 0], look: [0, 14, -10], fov: 88 } }, margemserra: { v: 30 * K, sim: 700, sun: 1.1, cam: { pos: [2, 2.2, 4], look: [22, 3.4, -20], fov: 48 } },
   back: { v: 34 * K, sim: 300, sun: 1.1, cam: { pos: [0.9, 1.5, 2.7], look: [0, 0.95, 0], fov: 36 } }, face: { v: 34 * K, sim: 312, sun: 6.0, cam: { pos: [0.45, 1.5, -1.25], look: [0, 1.42, -0.2], fov: 30 } },
   hero: { v: 60 * K, sim: 300, sun: 6.0, cam: { pos: [2.6, 1.1, -3.1], look: [0, 0.72, 0], fov: 42 } },
 };
 const args = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--disable-vulkan-surface', '--use-angle=swiftshader', '--ignore-gpu-blocklist'];
 const b = await pw.chromium.launch({ args }), page = await b.newPage({ viewport: { width: w, height: h } }), errs = []; page.setDefaultTimeout(240000);
 page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && errs.length < 40) errs.push(m.text().slice(0, 1500)); }); page.on('pageerror', (e) => errs.push('PAGE ' + (e.stack || e.message || String(e)) + JSON.stringify(e)));
-const boot = async (fase) => { await page.goto(`${url}?manual&q=${q}${webgl ? '&webgl' : ''}${fase ? `&fase=${fase}` : ''}`); try { await page.waitForFunction(() => window.wr, null, { timeout: 200000 }); } catch { console.log('sem wr', errs.join('\n')); await b.close(); process.exit(1); } return page.evaluate(() => wr.backend); };
+const boot = async (fase) => { await page.goto(`${url}?manual&q=${q}${webgl ? '&webgl' : ''}${fase ? `&fase=${fase}` : ''}`); try { await page.waitForFunction(() => window.wr, null, { timeout: 200000 }); } catch { console.log('sem wr', errs.join('\n')); await b.close(); process.exit(1); } if (clean) await page.addStyleTag({ content: 'body > :not(canvas) { visibility: hidden }' }); return page.evaluate(() => wr.backend); };
 let backend = ''; const report = {};
 for (const [name, s] of Object.entries(SHOTS)) {
   if (only.length && !only.includes(name)) continue; const t = Date.now(); backend = await boot(s.fase); // fresh page: no state leaks between shots

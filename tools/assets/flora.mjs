@@ -19,7 +19,7 @@ export function sweep(b, pts, sides, color, { shape = () => 1, rough = 0.92 } = 
     if (prev >= 0) for (let j = 0; j < sides; j++) b.tri(prev + j, first + j, prev + j + 1, prev + j + 1, first + j, first + j + 1); prev = first;
   });
 }
-const CELL = (i) => { const x = i % 4, y = Math.floor(i / 4), e = 0.004; return [x / 4 + e, y / 2 + e, (x + 1) / 4 - e, (y + 1) / 2 - e]; }; // glTF uv: v grows downwards
+const CELL = (i) => { const x = i % 4, y = Math.floor(i / 4), e = 0.004; return [x / 4 + e, y / 3 + e, (x + 1) / 4 - e, (y + 1) / 3 - e]; }; // glTF uv: v grows downwards
 /** Card whose stem sits at `o` and grows along `up`; normals come from the crown so light wraps the whole tree. */
 export function card(b, o, up, side, w, h, cell, tint, normal, bend = 0) {
   const [u0, v0, u1, v1] = CELL(cell), seg = bend ? 3 : 1, face = norm(cross(side, up)); let last = null;
@@ -54,6 +54,20 @@ export function acai(seed, lod) { // clumping palm: slim ringed stems and archin
     const n = lod === 2 ? 6 : 11; for (let i = 0; i < n; i++) { const b = (i / n) * TAU + R() * 0.4, el = 0.15 + ((i * 7) % 11) / 11 * 0.95, d = norm([Math.cos(b) * Math.cos(el), Math.sin(el), Math.sin(b) * Math.cos(el)]), l = 3.1 + R() * 0.7; card(f, [top[0], h + 0.9, top[2]], d, norm(cross(d, [0, 1, 0])), 1.5 * (lod === 2 ? 1.5 : 1), l, 1, mix3([0.75, 0.95, 0.6], [1.05, 1.05, 0.6], R()), norm([d[0], 0.9, d[2]]), 1.25 - el * 0.55); }
   }
   return { wood: w.out, leaf: f.out };
+}
+/** Conifer: `umbrella` = mature araucária (bare trunk, candelabra crown), otherwise a skirted pine. Trunks run 3 m below ground so groves can sit on slopes. */
+export function conifer(seed, h, lod, { umbrella = false, tint = [[0.62, 0.8, 0.72], [0.95, 1, 0.78]], at = [0, 0, 0], into } = {}) {
+  const R = rng(seed * 443 + 19), w = into?.w ?? new Builder(), f = into?.f ?? new Builder(), q = L[lod], r0 = h * 0.014 + 0.08, bark = (p) => mix3(hex(0x7d6a58), hex(0x3b2f27), 0.5 + 0.5 * noise(p[0] * 5, p[1] * 1.6, p[2] * 5)), o = (x, y, z) => [x + at[0], y + at[1], z + at[2]];
+  sweep(w, [[...o(0, -3, 0), r0 * 1.35], [...o(0, h * 0.35, 0), r0], [...o(0, h * 0.75, 0), r0 * 0.62], [...o(0, h * (umbrella ? 0.93 : 0.99), 0), r0 * (umbrella ? 0.35 : 0.1)]], [9, 5, 3][lod], bark);
+  const bough = (y, a, len, rise, wide, ao, droop) => { const d = norm([Math.cos(a), rise, Math.sin(a)]), side = [-Math.sin(a), 0, Math.cos(a)], c = mix3(tint[0], tint[1], R()).map((x) => x * ao), n = norm([d[0], 0.75, d[2]]); card(f, o(d[0] * 0.05, y, d[2] * 0.05), d, side, len * wide * q.grow ** 0.5, len, 8, c, n, len * droop); if (lod === 0) card(f, o(d[0] * 0.05, y, d[2] * 0.05), d, norm(add(side, [0, 1, 0], 0.9)), len * wide * 0.8, len * 0.95, 8, c.map((x) => x * 0.9), n, len * droop); };
+  if (umbrella) { const rows = [7, 5, 3][lod]; for (let k = 0; k < rows; k++) { const t = k / Math.max(1, rows - 1), y = h * (0.7 + 0.24 * t), n = [11, 8, 6][lod], reach = h * (0.27 - 0.13 * t); for (let i = 0; i < n; i++) { const a = (i / n) * TAU + k * 1.1 + R() * 0.3, x = Math.cos(a), z = Math.sin(a), up = 0.1 + t * 0.16, tip = [x * reach * 0.72, y + h * up * 0.55, z * reach * 0.72]; if (lod < 2) sweep(w, [[...o(0, y, 0), r0 * 0.3], [...o(tip[0] * 0.6, y + h * 0.012, tip[2] * 0.6), r0 * 0.2], [...o(...tip), r0 * 0.1]], 3, bark); for (let j = 0; j < [6, 4, 2][lod]; j++) { const b = a + (R() - 0.5) * 2.4, e = 0.15 + R() * 1, dd = [Math.cos(b) * Math.cos(e), Math.sin(e), Math.sin(b) * Math.cos(e)], s = h * (0.105 + R() * 0.035) * q.grow ** 0.55; card(f, o(tip[0] * (0.78 + R() * 0.22), tip[1] - s * 0.15, tip[2] * (0.78 + R() * 0.22)), dd, norm(cross(dd, [0.1, 1, 0.2])), s * 0.75, s, 8, mix3(tint[0], tint[1], R()).map((v) => v * (0.62 + t * 0.38)), norm([x * 0.6, 1, z * 0.6]), s * 0.1); } } } }
+  else { const rows = [17, 9, 5][lod], lean = 0.85 + R() * 0.3; for (let k = 0; k < rows; k++) { const t = (k + R() * 0.35) / rows, y = h * (0.1 + 0.88 * t), len = h * 0.235 * lean * (1 - t) ** 0.72 + h * 0.03, n = lod === 2 ? 4 : lod ? 5 : 7; for (let i = 0; i < n; i++) bough(y, (i / n) * TAU + k * 2.4 + R() * 0.35, len * (0.78 + R() * 0.36), 0.18 + t * 0.7, lod === 2 ? 0.95 : 0.62, 0.42 + 0.58 * t ** 0.6, 0.34 - t * 0.2); } }
+  return { wood: w.out, leaf: f.out };
+}
+/** Distant forest edge: ~62 m of mixed conifers merged into one draw. */
+export function grove(seed, lod) {
+  const R = rng(seed * 97 + 41), into = { w: new Builder(), f: new Builder() }, n = 26; for (let i = 0; i < n; i++) { const z = (i / n - 0.5) * 64 + (R() - 0.5) * 4, x = R() ** 1.2 * 26, h = 9 + R() * 8 + x * 0.12, u = R() < 0.24; conifer(seed * 100 + i, u ? h * 1.25 : h, lod, { umbrella: u, at: [x, x * 0.075, z], into }); }
+  return { wood: into.w.out, leaf: into.f.out };
 }
 export function understory(seed, lod) { // heliconia, ferns and saplings that hide the ground line
   const R = rng(seed * 389 + 3), f = new Builder(), n = [30, 14, 6][lod], g = [1, 1.35, 2][lod];
@@ -107,14 +121,16 @@ export function wall(seed) {
   };
   return mesh({ min: V(-0.9, -0.35, -4.1), max: V(2.75, 5.0, 4.1), res: 0.055, slack: 0.22, sdf: f, shade: (x, y, z, n) => { const cav = smooth(-0.05, 0.12, f(x + n[0] * 0.16, y + n[1] * 0.16, z + n[2] * 0.16)); let c = canyonPaint(x, y, z + o, n, H, 1); c = mix3(mix3(c, VARNISH, 0.62), c, cav); if (n[1] > 0.55) c = mix3(c, hex(0x9a8748), 0.5); return { color: mix3(hex(0xd9c3a0), c, smooth(0.04, 0.14, y + noise(z * 3, 0, x * 3) * 0.02)), rough: 0.92 }; } });
 }
-export function boulder(seed, h = 1) { // rounded, fractured canyon rock
+const granite = (x, y, z, n) => mix3(mix3(hex(0x8d8578), hex(0x5b554c), 0.5 + 0.5 * noise(x * 3, y * 3, z * 3)), hex(0x5e6a3c), smooth(0.55, 0.95, n[1]) * 0.45);
+export function boulder(seed, h = 1, paint = (x, y, z, n, o) => canyonPaint(x, y, z + o, n, h * 1.3, 3)) { // rounded, fractured canyon rock
   const o = seed * 23.1, R = (i) => noise(o + i * 3.7, i * 1.9, seed) * 0.5 + 0.5, parts = []; for (let i = 0; i < 6; i++) parts.push(ellipsoid(V((R(i) - 0.5) * 0.8, h * (0.12 + R(i + 9) * 0.4), (R(i + 20) - 0.5) * 0.8), V(0.3 + R(i + 30) * 0.24, h * (0.26 + R(i + 40) * 0.24), 0.3 + R(i + 50) * 0.24)));
   const f = (x, y, z) => { let d = Infinity; for (const p of parts) d = d === Infinity ? p(x, y, z) : smin(d, p(x, y, z), 0.05); return d + Math.max(0, 1 - Math.abs(noise(x * 2.2 + o, y * 1.6, z * 2.2)) * 11) * 0.05 - fbm(x * 3 + o, y * 3, z * 3, 4) * 0.09 + Math.abs(Math.sin(y * 17 + noise(x * 2, y, z * 2) * 2)) * 0.012; };
-  return mesh({ min: V(-0.95, -0.45, -0.95), max: V(0.95, h * 1.2, 0.95), res: 0.034, slack: 0.1, sdf: f, shade: (x, y, z, n) => { const cav = smooth(-0.03, 0.05, f(x + n[0] * 0.06, y + n[1] * 0.06, z + n[2] * 0.06)), c = canyonPaint(x, Math.max(y, 0), z + o, n, h * 1.3, 3); return { color: mix3(mix3(c, VARNISH, 0.6), c, cav), rough: 0.88 }; } });
+  return mesh({ min: V(-0.95, -0.45, -0.95), max: V(0.95, h * 1.2, 0.95), res: 0.034, slack: 0.1, sdf: f, shade: (x, y, z, n) => { const cav = smooth(-0.03, 0.05, f(x + n[0] * 0.06, y + n[1] * 0.06, z + n[2] * 0.06)), c = paint(x, Math.max(y, 0), z, n, o); return { color: mix3(mix3(c, VARNISH, 0.6), c, cav), rough: 0.88 }; } });
 }
-export function ledge() { // sandstone shelf across a lane: jump it
+export const graniteBoulder = (seed, h) => boulder(seed, h, granite);
+export function ledge(grey = false) { // sandstone shelf across a lane: jump it
   const f = (x, y, z) => { let d = Infinity; for (const [c, r] of [[V(-0.7, 0.05, 0.05), V(0.95, 0.34, 0.48)], [V(0.7, 0.03, -0.05), V(1, 0.36, 0.44)], [V(0.05, 0.12, 0), V(0.7, 0.36, 0.4)]]) d = d === Infinity ? ellipsoid(c, r)(x, y, z) : smin(d, ellipsoid(c, r)(x, y, z), 0.08); return d + Math.abs(Math.sin(y * 34 + noise(x * 2, y, z * 2) * 2)) * 0.022 - fbm(x * 3 + 8, y * 5, z * 3, 4) * 0.1; };
-  return mesh({ min: V(-1.8, -0.35, -0.7), max: V(1.8, 0.75, 0.7), res: 0.034, sdf: f, shade: (x, y, z, n) => ({ color: canyonPaint(x, Math.max(y, 0), z, n, 0.8, 3), rough: 0.86 }) });
+  return mesh({ min: V(-1.8, -0.35, -0.7), max: V(1.8, 0.75, 0.7), res: 0.034, sdf: f, shade: (x, y, z, n) => ({ color: grey ? granite(x, y, z, n) : canyonPaint(x, Math.max(y, 0), z, n, 0.8, 3), rough: 0.86 }) });
 }
 /** Wooden river boat with an original carranca figurehead. Bow points to +z, towards the runner. */
 export function barca() {
@@ -130,7 +146,7 @@ export function barca() {
   return mesh({ min: V(-0.9, -0.35, -2.7), max: V(0.9, 1.85, 2.55), res: 0.026, slack: 0.03, ...compose(p) });
 }
 
-// ---------- Leaf atlas: 4 x 2 cells, drawn as vectors ----------
+// ---------- Leaf atlas: 4 x 3 cells, drawn as vectors ----------
 export function leafAtlas() {
   const W = 256, H = 512, out = [], R = rng(4242), col = (a, b, t, k = 1) => `rgb(${a.map((v, i) => Math.round(clamp(mix(v, b[i], t) * k, 0, 255))).join()})`;
   const leaf = (x, y, l, w, deg, c, rib) => `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(1)})"><path d="M0 0C${w} ${-l * 0.25} ${w * 0.85} ${-l * 0.7} 0 ${-l}C${-w * 0.85} ${-l * 0.7} ${-w} ${-l * 0.25} 0 0Z" fill="${c}"/><path d="M0 0L0 ${-l * 0.9}" stroke="${rib}" stroke-width="${Math.max(0.8, w * 0.1)}" opacity=".7"/></g>`;
@@ -143,6 +159,20 @@ export function leafAtlas() {
   cell(4, cluster(250, 34, 12, [66, 96, 40], [132, 148, 70], 'rgb(160,175,100)'));
   { let s = ''; const br = (x, y, a, l, w, d) => { const X = x + Math.sin(a) * l, Y = y - Math.cos(a) * l; s += `<path d="M${x} ${y}Q${(x + X) / 2 + (R() - 0.5) * l * 0.3} ${(y + Y) / 2} ${X} ${Y}" stroke="${col([112, 96, 82], [170, 154, 136], R())}" stroke-width="${w}" fill="none" stroke-linecap="round"/>`; if (d) for (let i = 0; i < 3; i++) br(x + (X - x) * (0.45 + i * 0.27), y + (Y - y) * (0.45 + i * 0.27), a + (R() - 0.5) * 1.7, l * (0.55 + R() * 0.15), w * 0.62, d - 1); else if (R() < 0.3) s += leaf(X, Y, 22, 8, (a * 180) / Math.PI, col([122, 130, 62], [176, 160, 84], R()), 'rgb(170,170,100)'); }; br(128, 508, 0, 190, 11, 4); br(128, 420, 0.5, 130, 8, 3); br(128, 420, -0.5, 130, 8, 3); cell(5, s); }
   { let s = ''; for (let i = 0; i < 9; i++) { const x = 22 + i * 27, l = 280 + R() * 230; s += `<path d="M${x} 0Q${x + 14} ${l / 2} ${x + (R() - 0.5) * 16} ${l}" stroke="#6b5a40" stroke-width="3.5" fill="none"/>`; for (let k = 0; k < l / 15; k++) s += leaf(x + (R() - 0.5) * 10, k * 15, 24, 9, 180 + (R() - 0.5) * 130, col([52, 96, 32], [118, 150, 60], R(), 0.6 + R() * 0.5), 'rgb(150,180,90)'); } cell(6, s); }
-  cell(7, frond(58, 88, 9, 74, [58, 116, 36], [140, 176, 66])); return `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024">${out.join('')}</svg>`;
+  cell(7, frond(58, 88, 9, 74, [58, 116, 36], [140, 176, 66]));
+  { // conifer bough: drooping side twigs bristling with needles
+    let s = ''; const needle = (x, y, a, l, c) => { s += `<path d="M${x.toFixed(1)} ${y.toFixed(1)}L${(x + Math.sin(a) * l).toFixed(1)} ${(y - Math.cos(a) * l).toFixed(1)}" stroke="${c}" stroke-width="${(1.5 + R() * 1.1).toFixed(1)}" stroke-linecap="round"/>`; };
+    const twig = (x, y, a, l) => { const X = x + Math.sin(a) * l, Y = y - Math.cos(a) * l; s += `<path d="M${x} ${y}L${X} ${Y}" stroke="#4d3b28" stroke-width="3"/>`; const n = l / 3.1; for (let i = 0; i < n; i++) { const t = i / n, k = i % 2 ? 1 : -1; needle(x + (X - x) * t, y + (Y - y) * t, a + k * (0.5 + R() * 0.5), 11 + R() * 9, col([26, 52, 26], [92, 122, 52], R() * (0.35 + t * 0.65), 0.7 + t * 0.45)); } };
+    s += '<path d="M128 510L128 20" stroke="#4d3b28" stroke-width="7"/>'; for (let i = 0; i < 15; i++) { const t = i / 14, l = 108 * Math.sin(Math.PI * (0.2 + t * 0.76)) ** 0.8 + 8; for (const k of [-1, 1]) twig(128, 496 - t * 470, k * (1.12 - t * 0.75 + (R() - 0.5) * 0.22), l * (0.8 + R() * 0.3)); } twig(128, 60, 0, 44); cell(8, s);
+  }
+  { // cattail: strap leaves and brown spikes
+    let s = ''; for (let i = 0; i < 30; i++) { const x = 34 + R() * 188, l = 300 + R() * 190, dx = (R() - 0.5) * 120, w = 3.5 + R() * 3; s += `<path d="M${x - w} 512Q${x} ${512 - l * 0.6} ${x + dx} ${512 - l}Q${x + w * 0.6} ${512 - l * 0.55} ${x + w} 512Z" fill="${col([64, 84, 36], [168, 160, 86], R(), 0.7 + R() * 0.4)}"/>`; }
+    for (let i = 0; i < 6; i++) { const x = 44 + i * 33 + R() * 12, h = 330 + R() * 130, dx = (R() - 0.5) * 24; s += `<path d="M${x} 512Q${x} ${512 - h * 0.5} ${x + dx} ${512 - h - 44}" stroke="rgb(150,146,84)" stroke-width="3.4" fill="none"/><rect x="${x + dx * 0.86 - 6.5}" y="${512 - h}" width="13" height="${58 + R() * 24}" rx="6.5" fill="${col([74, 42, 22], [116, 72, 38], R())}"/>`; } cell(9, s);
+  }
+  { // meadow grass gone to seed
+    let s = ''; for (let i = 0; i < 70; i++) { const x = 26 + R() * 204, l = 150 + R() * 250, dx = (R() - 0.5) * 150, w = 2 + R() * 2.4; s += `<path d="M${x - w} 512Q${x} ${512 - l * 0.6} ${x + dx} ${512 - l}Q${x + w * 0.6} ${512 - l * 0.55} ${x + w} 512Z" fill="${col([70, 92, 36], [176, 164, 84], R() ** 1.3, 0.62 + R() * 0.45)}"/>`; }
+    for (let i = 0; i < 15; i++) { const x = 40 + R() * 176, l = 330 + R() * 150, dx = (R() - 0.5) * 80, X = x + dx, Y = 512 - l; s += `<path d="M${x} 512Q${x} ${512 - l * 0.6} ${X} ${Y}" stroke="rgb(176,158,94)" stroke-width="2" fill="none"/>`; for (let k = 0; k < 13; k++) s += leaf(X - dx * k * 0.006 + (k % 2 ? 2 : -2), Y + k * 6, 14, 3.6, (k % 2 ? 1 : -1) * 24, col([150, 120, 66], [214, 190, 126], R()), 'rgb(150,130,80)'); } cell(10, s);
+  }
+  cell(11, cluster(110, 30, 13, [92, 104, 34], [196, 158, 58], 'rgb(200,180,100)')); return `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1536">${out.join('')}</svg>`;
 }
 export { join };

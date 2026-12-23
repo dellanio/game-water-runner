@@ -1,6 +1,7 @@
 import { BackSide, ClampToEdgeWrapping, Color, DataTexture, HalfFloatType, LinearFilter, Mesh, MeshBasicNodeMaterial, NodeMaterial, PMREMGenerator, QuadMesh, RenderTarget, RepeatWrapping, Scene, SphereGeometry, Vector3, type Texture, type WebGPURenderer } from 'three/webgpu';
-import { Fn, Loop, If, atan, cos, dot, exp, float, max, mix, normalize, positionWorldDirection, pow, saturate, sin, smoothstep, sqrt, texture, uv, vec2, vec3, vec4, cameraPosition, positionWorld, fog, uniform, luminance, asin } from './tsl.ts';
-import { B, F, SCROLL_PERIOD, type N } from './frame.ts';
+import { Fn, Loop, If, atan, cos, dot, exp, float, max, mix, normalize, positionWorldDirection, pow, saturate, sin, smoothstep, sqrt, texture, uv, vec2, vec3, vec4, cameraPosition, positionWorld, fog, luminance, asin } from './tsl.ts';
+import { CloudDome } from './clouds.ts';
+import { B, F, type N } from './frame.ts';
 
 const PI = Math.PI, RE = 6360e3, RA = 6420e3, HR = 8000, HM = 1200;
 const BR = [5.8e-6, 13.5e-6, 33.1e-6] as const, BM = 3.2e-6, BO = [0.65e-6, 1.88e-6, 0.085e-6] as const, SUN = 22;
@@ -38,66 +39,43 @@ const uvToDir: N = Fn(([p]: N[]) => { const az = p.x.sub(0.5).mul(2 * PI), el = 
 export class Atmosphere {
   readonly lut = new RenderTarget(256, 128, { type: HalfFloatType, depthBuffer: false });
   readonly env = new Scene();
-  private quad: QuadMesh; private pmrem: PMREMGenerator; private lutNode: N; private masks: N; private hdri: N;
+  private quad: QuadMesh; private pmrem: PMREMGenerator; private lutNode: N; private masks: N; readonly clouds: CloudDome;
   private lastLut = new Vector3(); private lastEnv = new Vector3(9, 9, 9);
-  private envTarget: N = null; readonly hdriMix = uniform(0.35); readonly hdriTurn = uniform(0);
+  private envTarget: N = null; private lastDome = new Vector3();
 
-  constructor(private renderer: WebGPURenderer, masks: Texture, hdri: Texture) {
+  constructor(private renderer: WebGPURenderer, masks: Texture, domeWidth = 2048) {
     const t = this.lut.texture; t.wrapS = RepeatWrapping; t.wrapT = ClampToEdgeWrapping; t.minFilter = t.magFilter = LinearFilter; t.generateMipmaps = false; t.name = 'sky-lut';
     const m = new NodeMaterial(); m.name = 'Atmosphere LUT'; m.fragmentNode = Fn(() => vec4(scatter(uvToDir(uv())), 1))();
     this.quad = new QuadMesh(m); this.quad.name = 'Atmosphere LUT';
-    this.lutNode = texture(t); this.masks = texture(masks); this.hdri = texture(hdri); this.pmrem = new PMREMGenerator(renderer);
+    this.lutNode = texture(t); this.masks = texture(masks); this.pmrem = new PMREMGenerator(renderer); this.clouds = new CloudDome(masks, (d) => this.sky(d), uvToDir, domeWidth);
     const em = new MeshBasicNodeMaterial({ side: BackSide }); em.fog = false; em.colorNode = this.envRadiance(positionWorldDirection);
     this.env.add(new Mesh(new SphereGeometry(10, 48, 24), em));
   }
 
-  /** Clear sky radiance with an art-directed saturation push. */
-  sky(d: N): N {
-    const c = this.lutNode.sample(dirToUv(d)).level(0).rgb; const low = exp(max(d.y, 0).mul(-7)), day = smoothstep(0.12, 0.42, (F.sunDir as N).y);
-    // art direction: a luminous turquoise horizon by day, the physical warm one near sunset
-    const l = luminance(c), clear = max(mix(vec3(l), c, 1.3), 0).mul(B.zenith); return mix(clear, (B.horizon as N).mul(l).mul(0.95), low.mul(day).mul(0.9));
-  }
-
-  /** Painted cumulus on the horizon plus thin high cloud. */
-  clouds(d: N, sky: N): N {
-    const m = this.masks, az = atan(d.x, d.z.negate()).div(2 * PI), el = d.y, drift = (F.time as N).mul(0.0006);
-    const sun = F.sunColor as N, lit = saturate(dot(d, F.sunDir as N)).pow(3);
-    const p1 = vec2(az.mul(3).add(drift), el.mul(3.1)), big = m.sample(p1).level(0).g, det = m.sample(vec2(az.mul(11).sub(drift), el.mul(11))).level(0).g;
-    const height = m.sample(vec2(az.mul(2).add(0.37).add(drift), 0.61)).level(1).g, den = big.mul(0.68).add(det.mul(0.32));
-    const roof = smoothstep(height.mul(0.62).sub(0.02), height.mul(0.62).sub(0.26), el).mul(smoothstep(-0.02, 0.05, el));
-    const cover = smoothstep(0.47, 0.545, den.add(B.clouds).add(roof.sub(0.5).mul(0.16))).mul(roof);
-    const up = m.sample(p1.add(vec2((F.sunDir as N).x.mul(0.012), 0.022))).level(0).g, shade = smoothstep(-0.05, 0.07, big.sub(up).add(det.sub(0.5).mul(0.1)));
-    const col = mix(sky.mul(1.05).add(sun.mul(0.035)), sun.mul(0.21).add(sky.mul(0.35)), shade.mul(0.8).add(0.2)).add(sun.mul(lit).mul(0.12));
-    const plane = d.xz.div(max(el, 0.03).add(0.16)).mul(0.09).add(vec2(drift.mul(2), (F.scroll as N).div(SCROLL_PERIOD))), hi = m.sample(plane.mul(vec2(1, 0.42))).level(0).g;
-    const cirrus = smoothstep(0.52, 0.78, hi).mul(smoothstep(0.12, 0.4, el)).mul(0.5);
-    return mix(mix(sky, sun.mul(0.18).add(sky.mul(0.6)), cirrus), col, cover.mul(0.94));
-  }
+  /** Clear sky radiance from the scattering table. */
+  sky(d: N): N { const c = this.lutNode.sample(dirToUv(d)).level(0).rgb, l = luminance(c); return max(mix(vec3(l), c, 0.92), 0).mul(B.zenith); }
+  /** Sky with clouds; alpha is how much of the sun gets through. `fray` bends the lookup so cloud edges keep detail finer than the panorama. */
+  dome(d: N, fray = false): N { const u = dirToUv(vec3(d.x, max(d.y, 0.0005), d.z)); if (!fray) return this.clouds.node.sample(u).level(0); const w = (q: number, k: number): N => this.masks.sample(vec2(u.x.mul(q), u.y.mul(q * 0.3))).level(0).rg.sub(vec2(0.31, 0.5)).mul(k); return this.clouds.node.sample(u.add(w(24, 0.0045)).add(w(71, 0.0022))).level(0); }
 
   background(): N {
     return Fn(() => {
-      const d = normalize(positionWorldDirection), sky = this.sky(d), c = this.clouds(d, sky).toVar(), mu = dot(d, F.sunDir as N);
-      c.addAssign((F.sunColor as N).mul(smoothstep(0.99985, 0.99994, mu).mul(26).add(pow(saturate(mu), 900).mul(0.8)).add(pow(saturate(mu), 60).mul(0.05))));
-      return vec4(c, 1);
+      const d = normalize(positionWorldDirection), s = this.dome(d, true), c = s.rgb.toVar(), mu = dot(d, F.sunDir as N), open = s.a;
+      c.addAssign((F.sunColor as N).mul(smoothstep(0.99985, 0.99994, mu).mul(40).mul(F.disc).mul(open).add(pow(saturate(mu), 1400).mul(1.6).mul(open.mul(0.8).add(0.2))).add(pow(saturate(mu), 90).mul(0.12)))); return vec4(c, 1);
     })();
   }
 
-  /** What lights the scene: procedural sky, HDRI detail re-tinted to it, and turquoise bounce from the lagoon. */
+  /** What lights the scene: the cloudy dome above, light bounced from water and banks below. */
   private envRadiance(d0: N): N {
     return Fn(() => {
-      const d = normalize(d0), sky = this.sky(d), a = float(this.hdriTurn), r = vec3(d.x.mul(cos(a)).sub(d.z.mul(sin(a))), d.y, d.x.mul(sin(a)).add(d.z.mul(cos(a))));
-      const h = this.hdri.sample(vec2(atan(r.z, r.x).div(2 * PI).add(0.5), asin(r.y.clamp(-1, 1)).div(PI).add(0.5))).level(0).rgb;
-      const tint = luminance(h).min(6).mul(mix(luminance(sky), 0.4, 0.3)).mul(mix(vec3(1), sky.div(max(luminance(sky), 0.01)), 0.6)).mul(1.4);
-      const c = mix(this.clouds(d, sky), tint, this.hdriMix).toVar();
-      If(d.y.lessThan(0), () => { c.assign((F.sunColor as N).mul(saturate((F.sunDir as N).y)).mul(B.sunBounce).add(this.sky(vec3(d.x, 0.12, d.z).normalize()).mul(B.bounce))); });
-      return c;
+      const d = normalize(d0), c = this.dome(d).rgb.toVar(); If(d.y.lessThan(0), () => { c.assign((F.sunColor as N).mul(saturate((F.sunDir as N).y)).mul(B.sunBounce).add(this.sky(vec3(d.x, 0.12, d.z).normalize()).mul(B.bounce))); }); return c;
     })();
   }
 
   /** Aerial perspective plus low haze over the water, coloured by the sky behind the object. */
   fogNode(): N {
     const v: N = positionWorld.sub(cameraPosition), dist = v.length(), d = v.div(dist), horizon = this.sky(normalize(vec3(d.x, max(d.y, 0.035), d.z)));
-    const haze = float(1).sub(exp(dist.mul((B.fog as N).x.negate()))), low = float(1).sub(exp(dist.mul((B.fog as N).y.negate()))).mul(exp(max(positionWorld.y as N, 0).div(-70))), toSun = pow(saturate(dot(d, F.sunDir as N)), 8);
-    return fog(horizon.mul(B.haze).add((F.sunColor as N).mul(toSun).mul(0.05)), saturate(haze.add(low.mul(0.32))).min(0.93));
+    const haze = float(1).sub(exp(dist.mul((B.fog as N).x.negate()))), low = float(1).sub(exp(dist.mul((B.fog as N).y.negate()))).mul(exp(max(positionWorld.y as N, 0).div(-60))), toSun = pow(saturate(dot(d, F.sunDir as N)), 8);
+    return fog(horizon.mul(B.haze).add((F.sunColor as N).mul(toSun).mul(0.09)), saturate(haze.add(low.mul(0.4))).min(0.95));
   }
 
   /** Re-bakes the LUT and the PMREM only when the sun moved enough to matter. */
@@ -107,8 +85,9 @@ export class Atmosphere {
       this.lastLut.copy(s); const rt = this.renderer.getRenderTarget();
       this.renderer.setRenderTarget(this.lut); this.quad.render(this.renderer); this.renderer.setRenderTarget(rt);
     }
+    if (force) { this.lastDome.copy(s); this.clouds.bake(this.renderer); } else { if (s.angleTo(this.lastDome) > 0.012) { this.lastDome.copy(s); this.clouds.refresh(); } this.clouds.tick(this.renderer); }
     if (force || s.angleTo(this.lastEnv) > 0.055) {
-      this.lastEnv.copy(s); this.hdriTurn.value = Math.atan2(s.z, s.x);
+      this.lastEnv.copy(s);
       this.envTarget = this.pmrem.fromScene(this.env, 0, 0.1, 50, { renderTarget: this.envTarget }); scene.environment = this.envTarget.texture;
     }
   }
