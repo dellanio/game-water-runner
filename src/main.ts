@@ -1,0 +1,88 @@
+import { Color, NoToneMapping, PCFShadowMap, Scene, WebGPURenderer } from 'three/webgpu';
+import { Sound } from './audio/audio.ts';
+import { loadAssets } from './render/assets.ts';
+import { Atmosphere, sunTransmittance } from './render/atmosphere.ts';
+import { ChaseCamera } from './render/camera.ts';
+import { F, SCROLL_PERIOD, type N } from './render/frame.ts';
+import { Pipeline } from './render/pipeline.ts';
+import { DynamicResolution, QUALITY, isQuality, type QualityId } from './render/quality.ts';
+import { Sun } from './render/shadows.ts';
+import { createSpray } from './render/spray.ts';
+import { PassTimer } from './render/timing.ts';
+import { createWater } from './render/water.ts';
+import { UPGRADES } from './sim/economy.ts';
+import { Game } from './sim/game.ts';
+import { Hud } from './ui/hud.ts';
+import { Rivals, Runner } from './world/characters.ts';
+import { World } from './world/props.ts';
+
+const params = new URLSearchParams(location.search), SAVE = 'waterrunner.v1', $ = (id: string) => document.getElementById(id)!, manual = params.has('manual');
+const store = { get: (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string): void => { try { localStorage.setItem(k, v); } catch { /* private mode: play without saving */ } } };
+
+async function start(): Promise<void> {
+  const canvas = $('view') as HTMLCanvasElement, renderer = new WebGPURenderer({ canvas, antialias: false, forceWebGL: params.has('webgl'), powerPreference: 'high-performance' } as N);
+  renderer.toneMapping = NoToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = PCFShadowMap; await renderer.init();
+  const timer = new PassTimer(renderer); (renderer as N).inspector = timer;
+  const assets = await loadAssets(renderer, (f) => { $('load-bar').style.transform = `scaleX(${f})`; }); $('load-text').textContent = 'Compilando a luz';
+
+  const game = new Game(), scene = new Scene(), chase = new ChaseCamera(), sound = new Sound(), camera = chase.camera; scene.name = 'Cena HDR';
+  if (!manual) { try { game.load(JSON.parse(store.get(SAVE) ?? 'null')); } catch { /* corrupted save: start fresh */ } }
+  const sun = new Sun(scene, camera), air = new Atmosphere(renderer, assets.textures.masks, assets.hdri), pipeline = new Pipeline(renderer, scene, camera, sun.light), world = new World(assets.world, assets.textures), runner = new Runner(assets), rivals = new Rivals(assets), dyn = new DynamicResolution();
+  scene.backgroundNode = air.background(); scene.fogNode = air.fogNode(); scene.environmentIntensity = 0.85; scene.add(world.group, runner.group, runner.scarf, rivals.group);
+
+  const qp = params.get('q'), sq = store.get('waterrunner.q'); let quality: QualityId = isQuality(qp) ? qp : isQuality(sq) ? sq : matchMedia('(pointer: coarse)').matches ? 'low' : 'high', water: ReturnType<typeof createWater> | null = null, spray: ReturnType<typeof createSpray> | null = null;
+  const resize = () => { const q = QUALITY[quality], w = innerWidth, h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * q.scale * dyn.scale); renderer.setSize(w, h, false); chase.resize(w, h); };
+  const applyQuality = (id: QualityId) => {
+    quality = id; const q = QUALITY[id]; sun.configure(q); pipeline.prepare(q); if (water) { scene.remove(water.main, water.pre); water.dispose(); } if (spray) scene.remove(spray);
+    water = createWater(assets.textures, air, q, pipeline.occlusion); spray = createSpray(assets.textures, q.particles); scene.add(water.main, water.pre, spray); pipeline.build(q); world.lodBias = q.lodBias; resize();
+  };
+
+  const color = new Color(); let time = 0, runnerX = 0, shock = 9, vapor = 0;
+  const syncSun = (force = false) => {
+    // slow circle that never sets: elevation breathes between ~10 and ~52 degrees
+    const a = game.sun, el = (31 + 21 * Math.sin(a)) * (Math.PI / 180), az = -Math.PI / 2 + 0.55 + a * 1.0; F.sunDir.value.set(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
+    sunTransmittance(el, color); F.sunColor.value.copy(color).multiplyScalar(5.6); sun.light.color.copy(color); sun.light.intensity = 5.6; F.skyColor.value.setRGB(0.32, 0.56, 0.82).multiplyScalar(0.55 + 0.6 * Math.sin(el)); sun.update(F.sunDir.value); air.update(scene, force);
+  };
+  const buy = (i: number) => { const u = UPGRADES[i]; if (u && game.buy(u.id)) sound.buy(); };
+  const hud = new Hud(game, { buy: (id) => { if (game.buy(id)) sound.buy(); }, prestige: () => game.prestige() });
+  runner.onStep = () => { sound.step(game.factor); };
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const step = (dt: number) => {
+    time += dt; const before = game.position; game.step(dt);
+    for (const e of game.drain()) {
+      if (e.type === 'jump') sound.jump(); if (e.type === 'land') { sound.land(); chase.punch(0.16); } if (e.type === 'hit') { sound.hit(); chase.punch(0.62); } if (e.type === 'portal') { sound.portal(game.combo); chase.punch(0.1); }
+      if (e.type === 'prestige') { rivals.reset(); hud.say(`+${e.echoes} eco${e.echoes > 1 ? 's' : ''}`, 'A onda recomeça mais forte'); }
+      if (e.type === 'milestone') { const m = e.milestone; if (m.rival) rivals.defeat(m.rival); if (m.id === 'mach1') { shock = 0; vapor = 1.7; sound.boom(); chase.punch(1); if (!reduced) pipeline.flash.value = 0.75; hud.say('MACH 1', m.toast, true); } else { sound.milestone(); chase.punch(0.3); hud.say(m.name, m.toast); } }
+    }
+    shock += dt; vapor = Math.max(0, vapor - dt * 0.42); const m = game.mach, trans = m > 0.86 && m < 1 ? ((m - 0.86) / 0.14) * 0.75 : 0; F.shock.value = shock; F.vapor.value = Math.min(1, Math.max(vapor, trans)); pipeline.flash.value = Math.max(0, pipeline.flash.value - dt * 3.2);
+    F.time.value = time % 3600; F.dt.value = dt; F.speed.value = game.visual; F.factor.value = game.factor; F.scroll.value = game.position % SCROLL_PERIOD; F.scrollDelta.value = game.position - before;
+    F.runnerPrev.value.set(runnerX, game.y, 0); F.runner.value.set(game.x, game.y, 0); runnerX = game.x;
+    runner.update(game, dt); rivals.update(game, dt, time); world.update(game.track, game.position, game.factor, time); chase.update(game, dt, reduced); syncSun(); sound.update(game); hud.update(dt);
+  };
+
+  // --- input
+  const gesture = () => { sound.unlock(); $('help').classList.add('off'); };
+  addEventListener('keydown', (e) => {
+    if ((e.target as HTMLElement).tagName === 'SELECT') return; const k = e.key.toLowerCase(); if (k !== 'p') gesture(); if (e.repeat) return;
+    if (k === 'arrowleft' || k === 'a') game.steer(-1); else if (k === 'arrowright' || k === 'd') game.steer(1); else if (k === ' ' || k === 'arrowup' || k === 'w') { if ((e.target as HTMLElement).tagName !== 'BUTTON' || k !== ' ') { game.jump(); e.preventDefault(); } } else if (k >= '1' && k <= '4') buy(+k - 1); else if (k === 'p') { timer.active = !timer.active; timer.reset(); frames = 0; hud.setDebug(''); }
+  });
+  let touch: { x: number; y: number } | null = null; canvas.addEventListener('pointerdown', (e) => { gesture(); touch = { x: e.clientX, y: e.clientY }; });
+  canvas.addEventListener('pointerup', (e) => { if (!touch) return; const dx = e.clientX - touch.x, dy = e.clientY - touch.y; touch = null; if (dy < -30 && Math.abs(dy) > Math.abs(dx)) game.jump(); else if (Math.abs(dx) > 24) game.steer(dx > 0 ? 1 : -1); else game.steer(e.clientX > innerWidth / 2 ? 1 : -1); });
+  const sel = $('quality') as HTMLSelectElement; sel.value = quality; sel.addEventListener('change', () => { if (isQuality(sel.value)) { store.set('waterrunner.q', sel.value); dyn.scale = 1; applyQuality(sel.value); } sel.blur(); });
+  const mute = $('mute') as HTMLButtonElement; mute.addEventListener('click', () => { sound.setMuted(!sound.muted); mute.textContent = sound.muted ? 'Som desligado' : 'Som ligado'; mute.setAttribute('aria-pressed', String(sound.muted)); mute.blur(); });
+  addEventListener('resize', resize); const save = () => { if (!manual) store.set(SAVE, JSON.stringify(game.save())); }; setInterval(save, 5000); addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+
+  let frames = 0; applyQuality(quality); syncSun(true); step(1 / 60); pipeline.render(1 / 60);
+  const backend = (renderer.backend as N).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
+  if (manual) { // deterministic driver for captures and tests
+    document.body.classList.add('shot'); Object.assign(window, { wr: { game, chase, F, rivals, timer, world, scene, pipeline, renderer, backend, syncSun, hud, setQuality: applyQuality, mach: () => { shock = 0; vapor = 1.7; }, sim: (n: number, dt = 1 / 60) => { for (let i = 0; i < n; i++) step(dt); }, frame: async (n = 1, dt = 1 / 60) => { for (let i = 0; i < n; i++) { step(dt); pipeline.render(dt); await new Promise(requestAnimationFrame); } } } }); $('load').remove(); return;
+  }
+  let last = performance.now(), shown = 0;
+  renderer.setAnimationLoop((now: number) => {
+    const ms = now - last; last = now; const dt = Math.min(ms / 1000, 0.05); if (dt <= 0) return; step(dt); pipeline.render(dt); if (ms < 250 && dyn.update(ms)) resize();
+    if (timer.active && ++frames % 60 === 0) { const r = timer.report(60), total = Object.values(r).reduce((a, b) => a + b, 0); hud.setDebug([`${backend}  ${(1000 / ms).toFixed(0)} fps  escala ${(renderer.getPixelRatio()).toFixed(2)}`, `GPU ${total.toFixed(2)} ms  instâncias ${world.stats.instances}`, ...Object.entries(r).map(([k, v]) => `${v.toFixed(2).padStart(6)}  ${k}`)].join('\n')); timer.reset(); }
+    if (++shown === 3) { $('load').classList.add('off'); setTimeout(() => $('load').remove(), 800); }
+  });
+}
+start().catch((e: unknown) => { console.error(e); $('load-text').textContent = 'Não foi possível iniciar o render. Use um navegador atualizado com WebGPU ou WebGL2.'; });

@@ -1,0 +1,65 @@
+import { BufferAttribute, BufferGeometry, Group, Mesh, MathUtils, Vector3, type Bone, type SkinnedMesh } from 'three/webgpu';
+import { uniform } from '../render/tsl.ts';
+import { characterMaterial, heroFlash, scarfMaterial, vehicleMaterial } from '../render/materials.ts';
+import type { Assets } from '../render/assets.ts';
+import type { Game } from '../sim/game.ts';
+import type { RivalKind } from '../sim/milestones.ts';
+
+const RUNNER = ['hips', 'spine', 'chest', 'neck', 'head', 'armL', 'foreL', 'handL', 'armR', 'foreR', 'handR', 'legL', 'shinL', 'footL', 'legR', 'shinR', 'footR'] as const;
+const CHEETAH = ['body', 'fore', 'rear', 'neck', 'head', 'fL', 'fL2', 'fR', 'fR2', 'bL', 'bL2', 'bR', 'bR2', 'tail', 'tail2'] as const;
+const { lerp, smoothstep, clamp, damp } = MathUtils;
+
+function rig<K extends string>(mesh: SkinnedMesh, names: readonly K[]): { group: Group; b: Record<K, Bone> } {
+  const group = new Group(), bones = mesh.skeleton.bones; if (bones.length !== names.length) throw new Error('esqueleto inesperado');
+  group.add(bones[0], mesh); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; return { group, b: Object.fromEntries(names.map((n, i) => [n, bones[i]])) as Record<K, Bone> };
+}
+
+export class Runner {
+  readonly group: Group; private b: Record<(typeof RUNNER)[number], Bone>; private hipsY: number; private phase = 0; private air = 0; private anchor = uniform(new Vector3()); private tmp = new Vector3(); readonly scarf: Mesh;
+  /** Fires on every footfall. */ onStep: () => void = () => undefined;
+  constructor(a: Assets) {
+    const r = rig(a.runner, RUNNER); this.group = r.group; this.b = r.b; this.hipsY = r.b.hips.position.y; a.runner.material = characterMaterial(); this.group.name = 'Iris';
+    const S = 36, g = new BufferGeometry(), al: number[] = [], ac: number[] = [], pos: number[] = [], idx: number[] = []; for (let i = 0; i <= S; i++) for (const w of [-1, 0, 1]) { al.push(i / S); ac.push(w); pos.push(w * 0.07, 0, i / S); } for (let i = 0; i < S; i++) for (let j = 0; j < 2; j++) { const o = i * 3 + j; idx.push(o, o + 1, o + 3, o + 1, o + 4, o + 3); }
+    g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('along', new BufferAttribute(new Float32Array(al), 1)); g.setAttribute('across', new BufferAttribute(new Float32Array(ac), 1)); g.setIndex(idx); g.computeVertexNormals();
+    this.scarf = new Mesh(g, scarfMaterial(this.anchor)); this.scarf.frustumCulled = false; this.scarf.castShadow = false; this.scarf.name = 'Cachecol';
+  }
+  update(game: Game, dt: number): void {
+    const b = this.b, k = game.factor, walk = 1 - smoothstep(k, 0.05, 0.32), dash = smoothstep(k, 0.5, 0.78), cadence = lerp(1.7, 4.6, smoothstep(k, 0, 0.6)), old = this.phase; this.phase += dt * cadence * Math.PI; if (game.y === 0 && Math.floor(old / Math.PI) !== Math.floor(this.phase / Math.PI)) this.onStep();
+    this.air = damp(this.air, game.y > 0.02 ? 1 : 0, 14, dt); const air = this.air, p = this.phase, amp = lerp(0.42, 1.02, 1 - walk) * (1 - air * 0.6), lean = lerp(0.04, 0.62, smoothstep(k, 0.05, 0.85));
+    const leg = (thigh: Bone, shin: Bone, foot: Bone, o: number, lead: number) => {
+      const s = Math.sin(p + o), c = Math.cos(p + o), swing = Math.max(0, c); thigh.rotation.x = lerp(s * amp + lerp(0.02, 0.3, 1 - walk), lead ? 1.25 : -0.35, air); shin.rotation.x = -lerp(0.12 + swing * lerp(0.75, 1.75, 1 - walk) + Math.max(0, -s) * 0.25 * (1 - walk), lead ? 1.5 : 0.75, air); foot.rotation.x = lerp(-0.1 - Math.max(0, -s) * 0.55, -0.5, air);
+    };
+    leg(b.legL, b.shinL, b.footL, 0, 1); leg(b.legR, b.shinR, b.footR, Math.PI, 0);
+    const arm = (up: Bone, fore: Bone, side: number, o: number) => {
+      const s = Math.sin(p + o); up.rotation.set(lerp(s * amp * 0.95 + 0.1, -1.72 + Math.sin(p * 2 + o) * 0.05, dash), 0, side * lerp(0.62, 0.4, dash)); fore.rotation.set(lerp(lerp(0.3, 1.55, 1 - walk) + s * 0.2, 0.1, dash), 0, side * lerp(0.05, -0.1, dash)); if (air > 0.01) up.rotation.z = lerp(up.rotation.z, -side * 0.5, air * (1 - dash * 0.6));
+    };
+    arm(b.armL, b.foreL, 1, Math.PI); arm(b.armR, b.foreR, -1, 0);
+    const bank = clamp(-game.vx * 0.032, -0.42, 0.42); b.hips.position.y = this.hipsY - lerp(0.015, 0.1, 1 - walk) + Math.abs(Math.sin(p)) * lerp(0.03, 0.07, 1 - walk) * (1 - dash * 0.6); b.hips.rotation.set(-lean * 0.45, Math.sin(p) * 0.12 * (1 - dash), 0); b.spine.rotation.set(-lean * 0.35, -Math.sin(p) * 0.1 * (1 - dash), 0); b.chest.rotation.set(-lean * 0.3, -Math.sin(p) * 0.12 * (1 - dash), 0); b.neck.rotation.x = lean * 0.45; b.head.rotation.set(lean * 0.42, bank * 0.5, 0);
+    const stun = game.stun > 0 ? Math.max(0, game.stun - 0.7) : 0; this.group.position.set(game.x, game.y, 0); this.group.rotation.set(0, -bank * 0.5, bank + Math.sin(game.stun * 30) * stun * 0.22); heroFlash.value = stun;
+    this.group.updateMatrixWorld(true); b.neck.getWorldPosition(this.tmp); this.anchor.value.set(this.tmp.x, this.tmp.y - 0.01, this.tmp.z + 0.07);
+  }
+}
+
+/** A rival keeps pace just ahead, then falls behind once its speed is beaten. */
+export class Rivals {
+  readonly group = new Group(); private models: Record<RivalKind, Group>; private cat: Record<(typeof CHEETAH)[number], Bone>; active: RivalKind | null = null; private z = 0; private beaten = false; private phase = 0; private shownFor = new Set<string>();
+  constructor(a: Assets) {
+    const c = rig(a.cheetah, CHEETAH); this.cat = c.b; a.cheetah.material = characterMaterial(0.7); const wrap = (m: Mesh) => { const g = new Group(); m.material = vehicleMaterial(); m.castShadow = m.receiveShadow = true; g.add(m); return g; };
+    this.models = { cheetah: c.group, racer: wrap(a.racer), jet: wrap(a.jet) }; c.group.scale.setScalar(1.25); this.models.jet.scale.setScalar(1.15); for (const m of Object.values(this.models)) { m.visible = false; this.group.add(m); }
+  }
+  reset(): void { this.shownFor.clear(); this.hide(); }
+  private hide(): void { if (this.active) this.models[this.active].visible = false; this.active = null; }
+  show(kind: RivalKind, z = -26): void { this.hide(); this.active = kind; this.z = z; this.beaten = false; this.shownFor.add(kind); this.models[kind].visible = true; }
+  /** Player beat the milestone: let the rival drop back through the frame. */
+  defeat(kind: RivalKind): void { if (this.active !== kind) this.show(kind, -10); this.beaten = true; }
+  update(game: Game, dt: number, time: number): void {
+    const next = game.next; if (!this.active && next?.rival && !this.shownFor.has(next.rival) && game.speed > next.speed * 0.78) this.show(next.rival, -60); if (!this.active) return;
+    const kind = this.active, m = this.models[kind]; if (this.beaten) { this.z += dt * (6 + Math.max(0, this.z + 10) * 1.4); if (this.z > 26) return this.hide(); } else this.z = damp(this.z, -9 - (next ? (1 - game.speed / next.speed) * 40 : 0), 1.1, dt);
+    if (kind === 'jet') { m.position.set(9.5 + Math.sin(time * 0.7) * 0.8, 5.6 + Math.sin(time * 1.1) * 0.35, this.z - 5); m.rotation.set(0.02, 0, 0.16 + Math.sin(time * 0.7) * 0.07); }
+    else if (kind === 'racer') { m.position.set(7.4, 0.02 + Math.sin(time * 11) * 0.035, this.z); m.rotation.set(0.035 + Math.sin(time * 9) * 0.01, 0, 0); }
+    else {
+      this.phase += dt * 15; const p = this.phase, c = this.cat, s = Math.sin(p), g = (u: Bone, l: Bone, o: number, a: number) => { u.rotation.x = Math.sin(p + o) * a; l.rotation.x = -Math.max(0, Math.cos(p + o)) * 1.3 - 0.1; };
+      g(c.fL, c.fL2, 0, 1.05); g(c.fR, c.fR2, 0.5, 1.05); g(c.bL, c.bL2, Math.PI, 1.1); g(c.bR, c.bR2, Math.PI + 0.5, 1.1); c.fore.rotation.x = s * 0.2; c.rear.rotation.x = -s * 0.28; c.neck.rotation.x = -s * 0.15 - 0.1; c.head.rotation.x = 0.1; c.tail.rotation.set(0.25 + s * 0.2, Math.sin(p * 0.5) * 0.3, 0); c.tail2.rotation.x = 0.2 - s * 0.2; m.position.set(6.4, 0.06 + Math.max(0, Math.cos(p)) * 0.16, this.z);
+    }
+  }
+}

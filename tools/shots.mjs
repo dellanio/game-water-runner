@@ -1,0 +1,27 @@
+// Deterministic captures + per-pass GPU timings. Usage: npm run shots -- [name...] [--webgl] [--size=1280x720] [--q=high] [--url=...] [--out=dir]
+import { createRequire } from 'node:module'; import { execSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path';
+const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.split('=')[1] ?? d, only = process.argv.slice(2).filter((a) => !a.startsWith('--')), webgl = process.argv.includes('--webgl');
+const require = createRequire(import.meta.url); let pw; try { pw = require('playwright'); } catch { pw = require(path.join(execSync('npm root -g').toString().trim(), 'playwright')); }
+const [w, h] = arg('size', '1280x720').split('x').map(Number), out = arg('out', 'docs/shots'), url = arg('url', 'http://localhost:5173/'), q = arg('q', 'high'), settle = +arg('settle', 10); fs.mkdirSync(out, { recursive: true });
+const K = 1 / 3.6;
+const SHOTS = {
+  walk: { v: 5 * K, sim: 240, sun: 0.6 }, run: { v: 34 * K, sim: 300, sun: 0.9 }, cheetah: { v: 112 * K, sim: 200, sun: 1.1, rival: ['cheetah', -5.5] }, racer: { v: 255 * K, sim: 220, sun: 1.5, rival: ['racer', -7] },
+  jet: { v: 905 * K, sim: 260, sun: 0.4, rival: ['jet', -9] }, mach1: { v: 346, sim: 260, sun: 0.2, mach: 0.32 }, sunset: { v: 90 * K, sim: 500, sun: 4.6 },
+  hero: { v: 60 * K, sim: 300, sun: 0.9, cam: { pos: [2.6, 1.1, -3.1], look: [0, 0.95, 0], fov: 38 } },
+};
+const args = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--disable-vulkan-surface', '--use-angle=swiftshader', '--ignore-gpu-blocklist'];
+const b = await pw.chromium.launch({ args }), page = await b.newPage({ viewport: { width: w, height: h } }), errs = []; page.setDefaultTimeout(240000);
+page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && errs.length < 40) errs.push(m.text().slice(0, 1500)); }); page.on('pageerror', (e) => errs.push('PAGE ' + (e.stack || e.message || String(e)) + JSON.stringify(e)));
+const t0 = Date.now(); await page.goto(`${url}?manual&q=${q}${webgl ? '&webgl' : ''}`); try { await page.waitForFunction(() => window.wr, null, { timeout: 200000 }); } catch { console.log('sem wr', errs.join('\n')); await b.close(); process.exit(1); }
+const backend = await page.evaluate(() => wr.backend); console.log(backend, 'boot', Date.now() - t0, 'ms'); const report = {};
+for (const [name, s] of Object.entries(SHOTS)) {
+  if (only.length && !only.includes(name)) continue; const t = Date.now();
+  const r = await page.evaluate(async ({ s, settle }) => {
+    const g = wr.game; g.warp(s.v); g.levels.stride += 1; g.speed = s.v; g.sun = s.sun; g.stun = 1e9; g.combo = 4; g.drops = 1234; g.lane = 0; const hold = () => { g.speed = s.v; g.boost = 0; };
+    const st = g.step.bind(g); if (!wr.patched) { wr.patched = true; wr.st = st; } g.step = (dt) => { hold(); wr.st(dt); hold(); g.drain(); }; wr.sim(s.sim); wr.chase.trauma = 0; wr.chase.override = s.cam ?? null; g.stun = 0; if (s.rival) wr.rivals.show(...s.rival); wr.sim(1); wr.syncSun(true); g.stun = 0;
+    if (s.mach) { wr.mach(); wr.F.shock.value = 0; wr.hud.say('MACH 1', 'Barreira do som quebrada', true); wr.sim(Math.round(s.mach * 60) - 4); } for (const r of g.track.rows) if (r.at < g.position + 9) r.done = r.broken = true;
+    if (s.rival) { const z = s.rival[1]; wr.rivals.z = z; } await wr.frame(settle); wr.timer.reset(); wr.timer.active = true; await wr.frame(3); wr.timer.active = false; await new Promise((r) => setTimeout(r, 400)); return { ms: wr.timer.report(3), kmh: Math.round(g.speed * 3.6), inst: wr.world.stats.instances };
+  }, { s, settle });
+  await page.screenshot({ path: `${out}/${name}${webgl ? '-webgl' : ''}.png` }); report[name] = r; console.log(name, Date.now() - t, 'ms', JSON.stringify(r));
+}
+console.log([...new Set(errs)].join('\n---\n')); fs.writeFileSync(`${out}/timings-${webgl ? 'webgl2' : 'webgpu'}.json`, JSON.stringify({ backend, size: [w, h], quality: q, report }, null, 1)); await b.close();
