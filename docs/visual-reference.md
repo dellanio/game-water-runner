@@ -22,9 +22,9 @@ Luminância e saturação de 0 a 1, sobre quadros reduzidos a 320×180. Cor méd
 | Saturação média | 0,11 a 0,35 | 0,34 a 0,43 | 0,25 a 0,33 |
 | Água | (93,77,67) a (103,101,101) | (120 a 144, 182 a 185, 184) | (94,97,84) a (127,123,105) |
 
-O jogo estava duas vezes mais claro, sem preto de verdade e com água turquesa.
+O jogo estava bem mais claro, sem preto de verdade e com água turquesa.
 
-O jogo agora: três cenas em High (laguna, Amazonas, cânion), sem HUD. Só as altas luzes do Amazonas (0,89) passam um pouco do vídeo, por causa da bruma contra o sol.
+O jogo agora: três cenas em High (laguna, Amazonas, cânion), sem HUD. O Amazonas ainda passa do vídeo em dois pontos, por causa da bruma contra o sol: altas luzes (0,89) e brilho da água (127,123,105).
 
 ## 3. O que produz cada traço
 
