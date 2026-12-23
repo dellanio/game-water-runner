@@ -59,8 +59,10 @@ export function createWater(t: Textures, sky: Atmosphere, mirror: Reflection, oc
     const j = interleavedGradientNoise(screenCoordinate.xy.add((F.time as N).mul(60).mod(64).floor().mul(5.588))), j2 = interleavedGradientNoise(screenCoordinate.yx.add((F.time as N).mul(60).mod(61).floor().mul(3.77)));
     const refl = min(look(j.sub(0.5).mul(2), j2.sub(0.5).mul(2)).add(look(j2.sub(0.5).mul(2), j.sub(0.5).mul(-2))).mul(0.5), 12), nv = max(dot(N3, V), 0.001), rough = spread.mul(2.6);
     const fres = float(0.02).add(pow(nv.oneMinus(), exp(rough.mul(-2.69)).mul(5)).mul(0.98).div(pow(rough, 1.5).mul(22.7).add(1))).min(0.96);
-    // --- foam: a thin broken line at the shore plus the wake
-    const shore = gap.mul(rayScale), fn = masks.sample(p.xz.mul(tile(230)).add(N3.xz.mul(0.06)).add((F.time as N).mul(0.01))).b, line = smoothstep(0.16, 0.0, shore).mul(smoothstep(0.7, 0.98, fn.add(smoothstep(0.06, 0, shore).mul(0.25)))).mul(smoothstep(70, 15, dist)).mul(0.4), foam = saturate(line.add(s.z).add(s.w.mul(0.7))).toVar();
+    // --- foam: a thin broken line at the shore, a collar around obstacles, the wake
+    const shore = gap.mul(rayScale), fn = masks.sample(p.xz.mul(tile(230)).add(N3.xz.mul(0.06)).add((F.time as N).mul(0.01))).b, line = smoothstep(0.16, 0.0, shore).mul(smoothstep(0.7, 0.98, fn.add(smoothstep(0.06, 0, shore).mul(0.25)))).mul(smoothstep(70, 15, dist)).mul(0.4);
+    // whatever stands in the running lanes breaks the current: a bright collar keeps dark obstacles readable on dark water
+    const collar = smoothstep(2.6, 0.5, shore).mul(smoothstep(0.32, 0.62, fn.mul(0.5).add(smoothstep(2.4, 0, shore).mul(0.7)))).mul(1.35).mul(smoothstep(150, 70, dist)).mul(smoothstep(8.2, 6.8, abs(positionWorld.x))), foam = saturate(line.add(collar).add(s.z).add(s.w.mul(0.7))).toVar();
     const lit = sunC.mul(sunUp.mul(0.24).add(0.035)).add(skyC.mul(0.62)), out = mix(mix(body, refl, fres), lit.mul(vec3(0.86, 0.9, 0.9)), foam.mul(0.68)).toVar();
     if (occlusion) out.mulAssign(mix(0.55, 1, occlusion));
     return vec4(out, foam);

@@ -39,6 +39,8 @@ O jogo estava duas vezes mais claro, sem preto de verdade e com água turquesa.
 
 Dois traços do vídeo ficaram de fora de propósito: **desfoque de fundo** e **bruma densa sobre o corredor**. Num runner os dois escondem obstáculo.
 
+O visual escuro cobra um preço parecido: a sucuri sumia na água (contraste de 1,1 contra 1). A correção foi um colar de espuma em volta de tudo que está no corredor, que leva o contraste a 1,66.
+
 ## 4. Prompt de render (para um agente de código ou artista técnico)
 ```text
 Refaça a imagem do jogo para parecer filmagem de um lago ao amanhecer. Mantenha a jogabilidade.
@@ -58,7 +60,7 @@ EXPOSIÇÃO (confira em captura, sem HUD)
 - Reflexo planar da cena inteira. Cada pixel consulta o raio refletido pela normal da onda, não um deslocamento de UV.
 - Três escalas de onda, com manchas lisas onde não há vento.
 - Fresnel atenuado pela rugosidade, que cresce com a distância.
-- Espuma só no rastro e num fio na margem.
+- Espuma só no rastro, num fio na margem e em volta dos obstáculos.
 
 CÉU E AR
 - Cumulus volumétricos cobrindo cerca de metade do céu, com borda acesa e base sombreada.
@@ -71,7 +73,7 @@ SUPERFÍCIES
 - Tudo que toca a água tem faixa molhada: albedo a 40%, rugosidade 0,13.
 
 LIMITES
-- Obstáculo e portal sempre legíveis. Sem desfoque de fundo na corrida.
+- Obstáculo e portal sempre legíveis: contraste mínimo de 1,5 contra 1 com a água em contato. Sem desfoque de fundo na corrida.
 - 60 fps em 1080p numa GPU intermediária, quatro níveis de qualidade, tempo por passe.
 
 ENTREGA

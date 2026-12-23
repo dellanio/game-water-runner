@@ -1,4 +1,4 @@
-import { V, hex, mix3, smooth, cone, ellipsoid, box, slab, noise, fbm, cell, compose, mesh, smin } from './sdf.mjs';
+import { V, hex, mix3, smooth, cone, ellipsoid, box, slab, cell, compose, mesh } from './sdf.mjs';
 
 // ---------- Cheetah ----------
 export const cheetahBones = {
@@ -59,38 +59,6 @@ export function jet() {
 }
 
 // ---------- World ----------
-const ROSE = hex(0xe58f97), ROSE_D = hex(0xb5606e), SAND = hex(0xe9b27a), SAND_L = hex(0xf6d3a0), OCHRE = hex(0xc97b48), RUST = hex(0xa4553a), MOSS = hex(0x86b35a);
-const strata = (x, y, z, h, f) => { // painted sandstone: rose waterline, warm body, sunlit cap. Fine bands are drawn in the shader so LODs keep them
-  const t = y / h, w = fbm(x * f * 0.35, y * f * 0.35, z * f * 0.35, 3) * 0.16, b = 0.5 + 0.5 * Math.sin((t + w) * 7), b2 = 0.4;
-  let c = mix3(mix3(OCHRE, SAND, b), RUST, b2 * 0.32); c = mix3(c, SAND_L, smooth(0.7, 1, t + w) * 0.7); return mix3(mix3(ROSE_D, ROSE, b), c, smooth(0.1, 0.36, t + w * 0.8));
-};
-export function rock(seed, h = 1) { // unit rock: ~1 wide, h tall, base sunk
-  const o = seed * 17.3, parts = [], R = (i) => noise(o + i * 3.7, i * 1.9, seed) * 0.5 + 0.5;
-  parts.push(box(V(0, h * 0.3, 0), V(0.42, h * 0.5, 0.4), 0.2));
-  for (let i = 1; i < 5; i++) parts.push(box(V((R(i) - 0.5) * 0.7, h * (0.1 + R(i + 9) * 0.35), (R(i + 20) - 0.5) * 0.7), V(0.16 + R(i + 30) * 0.16, h * (0.22 + R(i + 40) * 0.3), 0.16 + R(i + 50) * 0.16), 0.09));
-  const f = (x, y, z) => { let d = Infinity; const wx = x + noise(x * 2 + o, y * 2, z * 2) * 0.1, wz = z + noise(x * 2, y * 2 + o, z * 2) * 0.1; for (const p of parts) d = d === Infinity ? p(wx, y, wz) : smin(d, p(wx, y, wz), 0.08); d += Math.abs(Math.sin(y / h * 19 + fbm(x * 2, y, z * 2 + o) * 3)) * 0.018; return d - fbm(x * 4 + o, y * 4, z * 4, 4) * 0.07; };
-  return mesh({ min: V(-0.85, -0.45, -0.85), max: V(0.85, h * 1.2, 0.85), res: 0.034, sdf: f, shade: (x, y, z, n) => { const cav = smooth(-0.03, 0.05, f(x + n[0] * 0.06, y + n[1] * 0.06, z + n[2] * 0.06)); let c = strata(x, Math.max(y, 0), z, h, 3); c = mix3(mix3(c, ROSE_D, 0.55), c, cav); return { color: c, rough: y < 0.07 ? 0.35 : 0.86 }; } });
-}
-export function mesa(seed, sx, sz, h) { // unit in tens of metres
-  const o = seed * 31.7;
-  const f = (x, y, z) => {
-    const er = fbm(x * 0.9 + o, y * 0.18, z * 0.9, 4) * 0.55 + Math.abs(noise(x * 2.4 + o, 0, z * 2.4)) * 0.2, t = y / h;
-    const step = 0.12 * Math.sin(t * 24) * smooth(0, 0.2, t), taper = 1.32 - 0.36 * smooth(0, 0.35, t) - 0.05 * t;
-    const r = Math.hypot(x / sx, z / sz) - taper; let d = r * Math.min(sx, sz) * 0.8 + er + step * 0.35; d = Math.max(d, y - h - noise(x * 0.8 + o, 1, z * 0.8) * 0.12); return d;
-  };
-  return mesh({ min: V(-sx * 1.9, -0.3, -sz * 1.9), max: V(sx * 1.9, h * 1.15, sz * 1.9), res: 0.085, sdf: f, shade: (x, y, z, n) => { let c = strata(x, Math.max(y, 0), z, h, 1.1); if (n[1] > 0.6 && y > h * 0.55) c = mix3(c, MOSS, 0.7 * smooth(0.6, 0.85, n[1])); return { color: c, rough: 0.9 }; } });
-}
-export function arch() {
-  const f = (x, y, z) => {
-    const e = fbm(x * 0.8, y * 0.8, z * 0.8 + 5, 4) * 0.45, q = Math.hypot(x / 1.35, y / 1.15 - 0.15); const ring = Math.max(Math.abs(q - 2.05) - 0.52 - 0.25 * smooth(1.4, 0, y), Math.abs(z) - 0.75 + 0.1 * y * 0.4);
-    return ring * 0.9 + e + 0.05 * Math.sin(y * 8);
-  };
-  return mesh({ min: V(-4.4, -0.3, -1.5), max: V(4.4, 3.8, 1.5), res: 0.075, sdf: f, shade: (x, y, z) => ({ color: strata(x, Math.max(y, 0), z, 3.4, 1.1), rough: 0.88 }) });
-}
-export function reef() { // low hurdle: jump over it. 3 m wide, 0.55 tall
-  const f = (x, y, z) => Math.min(cone(V(-1.25, 0.1, 0.05), V(1.25, 0.14, -0.05), 0.33, 0.3)(x, y, z), box(V(0.35, 0.2, 0), V(0.5, 0.32, 0.3), 0.14)(x, y, z)) - fbm(x * 3 + 4, y * 3, z * 3, 4) * 0.12;
-  return mesh({ min: V(-1.8, -0.3, -0.6), max: V(1.8, 0.75, 0.6), res: 0.034, sdf: f, shade: (x, y, z) => ({ color: strata(x, Math.max(y, 0), z, 0.55, 3), rough: y < 0.08 ? 0.35 : 0.85 }) });
-}
 export function portal() { // golden waypoint, inner radius ~1.55
   const g = hex(0xffc24a), w = hex(0xfff0c8), p = [];
   p.push({ f: (x, y, z) => { const q = Math.hypot(x, y) - 1.8, a = Math.atan2(y, x), tw = 0.035 * Math.sin(a * 24 + Math.atan2(z, q) * 2); return Math.hypot(q, z) - 0.13 - tw; }, color: g, rough: 0.24, metal: 1, k: 0.05 });
