@@ -9,6 +9,7 @@ Runner incremental em 3D: de uma caminhada à velocidade da luz. Esta versão é
 npm install
 npm run dev        # http://localhost:5173
 npm run build      # gera dist/
+npm run build:demo # gera dist-demo/: três rios abertos e assets em JSON, para hospedagens que recusam .glb e .ktx2
 npm test           # simulação e assets
 ```
 Usa WebGPU e cai para WebGL2 sozinho.

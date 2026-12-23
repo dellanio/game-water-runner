@@ -13,7 +13,7 @@ import { PassTimer } from './render/timing.ts';
 import { createWater } from './render/water.ts';
 import { UPGRADES } from './sim/economy.ts';
 import { Game } from './sim/game.ts';
-import { isPhase, phaseOf, type PhaseId } from './sim/phases.ts';
+import { PHASES, isPhase, phaseOf, type PhaseId } from './sim/phases.ts';
 import { Hud } from './ui/hud.ts';
 import { Rivals, Runner, flyingRival, furRival } from './world/characters.ts';
 import { World } from './world/props.ts';
@@ -86,6 +86,7 @@ async function start(): Promise<void> {
   const mute = $('mute') as HTMLButtonElement; mute.addEventListener('click', () => { sound.setMuted(!sound.muted); mute.textContent = sound.muted ? 'Som desligado' : 'Som ligado'; mute.setAttribute('aria-pressed', String(sound.muted)); mute.blur(); });
   addEventListener('resize', resize); const save = () => { if (!manual) store.set(SAVE, JSON.stringify(game.save())); }; setInterval(save, 5000); addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
+  if (import.meta.env.MODE === 'demo') for (const p of PHASES) game.unlocked.add(p.id); // preview build: every river open from the start
   const fase = params.get('fase'); if (isPhase(fase)) { game.unlocked.add(fase); game.setPhase(fase); game.drain(); } $('load-text').textContent = game.phase === 'laguna' ? 'Esperando o sol nascer' : `Descendo o ${phaseOf(game.phase).name}`; await prepare(game.phase);
   let frames = 0; enter(); applyQuality(quality); syncSun(true); step(1 / 60); draw(1 / 60);
   const backend = (renderer.backend as N).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
