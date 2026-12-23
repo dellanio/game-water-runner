@@ -50,5 +50,5 @@ const currentClip: N = varying(F.viewProj.mul(vec4(positionWorld, 1)));
 const previousClip: N = varying(F.prevViewProj.mul(vec4(positionWorld.sub(vec3(0, 0, F.scrollDelta)), 1)));
 export const scrollVelocity: N = vec2(currentClip.xy.div(currentClip.w).sub(previousClip.xy.div(previousClip.w)));
 
-/** Velocity for the pre-pass: world objects opt in to scrollVelocity through userData; vertex-animated things glued to the runner are `still`. */
-export const materialVelocity: N = Fn((_: unknown, builder: N) => (builder.material.userData.scrolls ? scrollVelocity : builder.material.userData.still ? vec2(0) : velocity))();
+/** Velocity for the pre-pass: world objects opt in to scrollVelocity through userData; vertex-animated things glued to the runner are `still`. The third channel marks what the lens follows (`focus`). */
+export const materialVelocity: N = Fn((_: unknown, builder: N) => vec4(builder.material.userData.scrolls ? scrollVelocity : builder.material.userData.still ? vec2(0) : velocity, builder.material.userData.focus ? 1 : 0, 1))();

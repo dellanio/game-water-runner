@@ -1,11 +1,11 @@
 import { DoubleSide, FrontSide, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PhysicalLightingModel, type Texture } from 'three/webgpu';
-import { BRDF_Lambert, reflect, cameraPosition, Fn, abs, attribute, cameraViewMatrix, cos, diffuseColor, dot, exp, float, fract, fwidth, int, interleavedGradientNoise, luminance, max, mix, normalFlat, normalMap, normalView, normalWorldGeometry, normalize, positionGeometry, positionLocal, positionViewDirection, positionWorld, pow, saturate, screenCoordinate, sin, smoothstep, specularColor, specularColorBlended, specularF90, sqrt, texture, transformNormalToView, uniform, uv, varying, vec2, vec3, vec4, vertexColor, vertexStage } from './tsl.ts';
+import { BRDF_Lambert, reflect, cameraPosition, abs, cameraViewMatrix, cos, diffuseColor, dot, float, fwidth, int, interleavedGradientNoise, luminance, max, mix, normalMap, normalView, normalWorldGeometry, normalize, positionGeometry, positionLocal, positionViewDirection, positionWorld, pow, saturate, screenCoordinate, sin, smoothstep, specularColor, specularColorBlended, specularF90, sqrt, texture, transformNormalToView, uniform, uv, varying, vec2, vec3, vec4, vertexColor } from './tsl.ts';
 import { RIVERS, riverHeight } from '../world/river.ts';
 import { blend, ground, scan, variation, type ScanId, type Surface } from './surface.ts';
 import type { PhaseId } from '../sim/phases.ts';
 import { F, SCROLL_PERIOD, trackPosition, type N } from './frame.ts';
 
-export interface Textures { waterA: Texture; masks: Texture; /** Tileable foam field and splash flipbook, see tools/assets/splash.mjs. */ foam: Texture; splash: Texture; albedo: Texture; relief: Texture; scanned: Maps }
+export interface Textures { waterA: Texture; masks: Texture; /** Tileable foam field and splash flipbook, see tools/assets/splash.mjs. */ foam: Texture; splash: Texture; albedo: Texture; relief: Texture; scanned: Maps; /** Two layers each, see src/render/iris.ts. */ iris: Maps }
 /** Colour (with cavities) and normal.xy + roughness of a photo-scanned model, on its own texture layout. */
 export interface Maps { color: Texture; relief: Texture }
 /** Layer order of escaneado_*.ktx2, with the grade that brings each scan into the river's light. */
@@ -108,53 +108,11 @@ class WrappedPhysicalLightingModel extends (PhysicalLightingModel as N) {
     reflectedLight.directDiffuse.assign(before.add(lightColor.mul(ramp).mul((BRDF_Lambert as N)({ diffuseColor: diffuseColor.rgb }))));
   }
 }
+/** Installs the wrapped light on a material. */
+export function wrapped(m: MeshStandardNodeMaterial): MeshStandardNodeMaterial { (m as N).setupLightingModel = () => new (WrappedPhysicalLightingModel as N)(); return m; }
 export const heroFlash = uniform(0);
-/** Íris's outfit, drawn per pixel in the rest pose so seams stay crisp at any distance. `p` is the unposed position in metres. */
-const runnerPaint: N = Fn(([base, p]: N[]) => {
-  const c = base.toVar(), s = abs(p.x), y = p.y, z = p.z, dir = vec2(0.655, -0.755), a = dot(vec2(s.sub(0.165), y.sub(1.345)), dir);
-  const ink = (d: N, half: number, color: N, mask: N): void => { const w = max(fwidth(d), 0.0004); c.assign(mix(c, color, smoothstep(w.mul(0.75).add(half), max(float(half).sub(w.mul(0.75)), 0), abs(d)).mul(mask.select(1, 0)))); };
-  const area = (d: N, color: N, mask: N): void => { const w = max(fwidth(d), 0.0004); c.assign(mix(c, color, smoothstep(w.negate(), w, d).mul(mask.select(1, 0)))); };
-  const coral = vec3(1, 0.069, 0.03), deep = vec3(0.45, 0.018, 0.026), navy = vec3(0.009, 0.019, 0.078), blue = vec3(0.022, 0.05, 0.2), white = vec3(0.91, 0.88, 0.8), gold = vec3(1, 0.46, 0.028);
-  const arm = s.greaterThan(0.168).and(y.lessThan(1.4)), torso = arm.not().and(y.lessThan(1.392)), leg = torso.and(y.greaterThan(0.142)), foot = y.lessThan(0.142);
-  // jacket over the bodysuit
-  area(y.sub(1.118), coral, torso); area(float(1.118).sub(y), navy, leg); const yoke = y.sub(1.318).add(s.mul(0.22)); area(yoke, deep, torso); ink(yoke, 0.0035, white, torso.and(y.greaterThan(1.2)));
-  ink(y.sub(1.123), 0.007, white, torso); ink(s, 0.0035, gold, torso.and(z.lessThan(0)).and(y.greaterThan(1.118))); ink(y.sub(1.19).sub(s.mul(0.6)), 0.007, white, torso.and(z.greaterThan(0)).and(yoke.lessThan(-0.012))); ink(y.sub(1.166).sub(s.mul(0.6)), 0.0035, gold, torso.and(z.greaterThan(0)));
-  // bodysuit: contour panel, side stripe, knee band
-  const curve = s.sub(float(0.088).sub(abs(y.sub(1.03)).mul(0.1)).add(smoothstep(0.95, 0.8, y).mul(0.02))); area(curve, blue, leg.and(y.greaterThan(0.79)).and(y.lessThan(1.116))); ink(curve, 0.0032, coral, leg.and(y.greaterThan(0.79)).and(y.lessThan(1.116)));
-  ink(z.sub(0.006).sub(sin(y.mul(8)).mul(0.012)), 0.011, coral, leg.and(s.greaterThan(0.108)).and(y.lessThan(0.86))); area(float(0.79).sub(y).add(abs(z).mul(0.35)), navy, leg.and(s.lessThan(0.1085)).and(y.lessThan(0.83)));
-  const knee = y.sub(0.585).sub(abs(z).mul(0.45)); ink(knee, 0.0035, gold, leg); ink(y.sub(0.2).add(z.mul(0.25)), 0.004, gold, leg); ink(y.sub(0.215).add(z.mul(0.25)), 0.0028, white, leg);
-  // sleeve, cuff
-  area(a.sub(0.205), navy, arm.and(a.lessThan(0.49))); ink(a.sub(0.198), 0.0065, white, arm); ink(a.sub(0.212), 0.0035, gold, arm); ink(a.sub(0.484), 0.005, gold, arm); ink(z.sub(0.004), 0.0045, white, arm.and(a.lessThan(0.19)).and(dot(vec2(s.sub(0.165), y.sub(1.345)), vec2(0.755, 0.655)).greaterThan(0)));
-  // shoe
-  const sole = y.lessThan(0.052), sl = z.add(0.028).sub(y.sub(0.06).mul(0.9)); area(y.sub(0.114), coral, foot); area(z.sub(0.05), deep, foot.and(sole.not())); ink(sl, 0.0055, coral, foot.and(sole.not()).and(y.lessThan(0.105))); ink(sl.add(0.022), 0.0055, coral, foot.and(sole.not()).and(y.lessThan(0.098)));
-  return c;
-});
-/** Face painted per pixel over sculpted relief: eyes, lashes, brows, lips and a little blush. */
-const facePaint: N = Fn(([base, p]: N[]) => {
-  const skin = vec3(0.69, 0.3, 0.14), c = base.toVar(), s = abs(p.x), front = p.z.lessThan(-0.05).and(p.y.greaterThan(1.49)), w = max(fwidth(p.y).add(fwidth(p.x)), 0.0003);
-  const put = (d: N, color: N, k = 1): void => { c.assign(mix(c, color, smoothstep(w, w.negate(), d).mul(k).mul(front.select(1, 0)))); }, ell = (cx: number, cy: number, rx: number, ry: number): N => vec2(s.sub(cx).div(rx), p.y.sub(cy).div(ry)).length().sub(1).mul(Math.min(rx, ry));
-  c.assign(mix(c, skin, front.select(1, 0))); c.assign(mix(c, vec3(0.62, 0.17, 0.1), exp(vec2(s.sub(0.046).div(0.02), p.y.sub(1.55).div(0.014)).length().pow(2).negate()).mul(0.4).mul(front.select(1, 0))));
-  const arc = (x0: number, x1: number, y: N, half: N): N => max(abs(p.y.sub(y)).sub(half), max(float(x0).sub(s), s.sub(x1))), u = s.sub(0.033).div(0.021);
-  const lid = float(1.5945).sub(u.mul(u).mul(0.0085)).add(u.mul(0.0015)), low = float(1.569).add(u.mul(u).mul(0.007)).add(u.mul(0.002)), eye = max(max(p.y.sub(lid), low.sub(p.y)), abs(u).sub(1).mul(0.02));
-  put(eye, vec3(0.86, 0.87, 0.86)); const iris = ell(0.0315, 1.5815, 0.0098, 0.0104), r = iris.div(0.0098).add(1); put(max(iris, eye), mix(vec3(0.02, 0.42, 0.5), vec3(0.004, 0.09, 0.14), smoothstep(0.35, 1, r).mul(smoothstep(1.578, 1.59, p.y).mul(0.6).add(0.4)))); put(max(ell(0.0315, 1.5815, 0.0047, 0.005), eye), vec3(0.004, 0.004, 0.006)); put(max(ell(0.0285, 1.5865, 0.0026, 0.0026), eye), vec3(1.6));
-  put(arc(0.0125, 0.0565, lid.add(0.0012), float(0.0012).add(smoothstep(0.012, 0.05, s).mul(0.0016))), vec3(0.012, 0.008, 0.009)); put(arc(0.016, 0.053, low.sub(0.0006), float(0.0004)), vec3(0.2, 0.06, 0.04), 0.7); put(arc(0.016, 0.052, lid.add(0.0062), float(0.0004)), vec3(0.25, 0.09, 0.05), 0.7);
-  put(arc(0.015, 0.058, float(1.6115).add(s.sub(0.015).mul(0.27)).sub(max(s.sub(0.043), 0).mul(0.75)), float(0.0031).sub(s.sub(0.015).mul(0.045))), vec3(0.13, 0.06, 0.035), 0.92);
-  const top = float(1.5335).sub(s.mul(0.31)).sub(exp(s.div(0.003).pow(2).negate()).mul(0.0014)), bot = float(1.5145).add(s.mul(s).mul(25)); put(max(max(p.y.sub(top), bot.sub(p.y)), s.sub(0.0215)), vec3(0.42, 0.075, 0.062), 0.88); put(arc(-1, 0.021, float(1.5247).add(s.mul(0.06)), float(0.0006)), vec3(0.09, 0.012, 0.012), 0.9);
-  put(ell(0.0062, 1.5505, 0.0026, 0.0014), vec3(0.22, 0.06, 0.03), 0.7);
-  return c;
-});
-export function runnerMaterial(): MeshStandardNodeMaterial {
-  const m = characterMaterial(), tag = uv().y, p = varying(attribute('rest', 'vec3')), fabric = smoothstep(0.012, 0.018, tag).mul(smoothstep(0.032, 0.026, tag)), hair = smoothstep(0.038, 0.044, tag).mul(smoothstep(0.062, 0.056, tag)), base = (vertexColor() as N).rgb;
-  m.name = 'Iris'; const near = smoothstep(0.0022, 0.0006, fwidth(p.y)), knit = sin(p.y.mul(2600)).mul(sin(p.x.add(p.z).mul(2600))).mul(near);
-  const skin = smoothstep(0.066, 0.072, tag).mul(smoothstep(0.095, 0.088, tag)), paint = mix(mix(base, runnerPaint(base, p).mul(knit.mul(0.12).add(1)), fabric), facePaint(base, p), skin); m.colorNode = vec4(paint, 1); m.metalnessNode = tag.greaterThan(0.1).select(tag, 0);
-  // hair: two shifted anisotropic bands along the combed direction
-  const T: N = cameraViewMatrix.transformDirection(vec3(0, -0.25, 0.97)), L: N = cameraViewMatrix.transformDirection(F.sunDir as N), H = normalize(L.add(positionViewDirection)), band = (shift: number, e: number): N => { const th = dot(normalize(T.add(normalView.mul(shift))), H); return pow(sqrt(max(float(1).sub(th.mul(th)), 0)), e); };
-  m.emissiveNode = (m.emissiveNode as N).add((F.sunColor as N).mul(hair).mul(band(0.12, 90).mul(0.05).add(band(-0.1, 22).mul(0.035))).mul(saturate(dot(normalView, L).add(0.3))));
-  return m;
-}
 export function characterMaterial(rim = 1): MeshStandardNodeMaterial {
-  const m = new MeshStandardNodeMaterial(); m.name = 'Character'; const rm = uv(), c = (vertexColor() as N).rgb;
-  (m as N).setupLightingModel = () => new (WrappedPhysicalLightingModel as N)();
+  const m = wrapped(new MeshStandardNodeMaterial()); m.name = 'Character'; const rm = uv(), c = (vertexColor() as N).rgb;
   m.colorNode = vec4(mix(vec3(luminance(c)), c, 0.84).mul(0.9), 1); m.roughnessNode = rm.x.clamp(0.05, 1); m.metalnessNode = rm.y;
   const nv = saturate(dot(normalView, positionViewDirection)), sunView: N = cameraViewMatrix.transformDirection(F.sunDir as N), edge = smoothstep(0.62, 0.82, nv.oneMinus()), side = saturate(dot(normalView, sunView).mul(0.5).add(0.62));
   m.emissiveNode = (F.sunColor as N).mul(0.13).mul(pow(saturate(dot(positionViewDirection, sunView.negate()).add(0.35)), 2)).add((F.skyColor as N).mul(0.12)).mul(edge).mul(side).mul(c.add(0.12)).mul(rim).add(vec3(1, 0.2, 0.15).mul(heroFlash).mul(0.6));
@@ -165,13 +123,3 @@ export function vehicleMaterial(): MeshStandardNodeMaterial {
   const m = new MeshStandardNodeMaterial(); m.name = 'Vehicle'; const rm = uv(); m.colorNode = vec4((vertexColor() as N).rgb, 1); m.roughnessNode = rm.x.clamp(0.04, 1); m.metalnessNode = rm.y; return m;
 }
 
-/** Scarf ribbon, animated in the vertex stage. uv.x runs along its length. */
-export function scarfMaterial(anchor: N): MeshStandardNodeMaterial {
-  const m = new MeshStandardNodeMaterial({ side: DoubleSide }); m.name = 'Scarf'; m.normalNode = normalFlat; m.userData.still = true; const a: N = attribute('along', 'float'), w: N = attribute('across', 'float'), t = F.time as N, k = F.factor as N;
-  const freq = k.mul(9).add(5), wave = sin(a.mul(7).sub(t.mul(freq))).mul(a).mul(mix(0.07, 0.13, k)), wave2 = sin(a.mul(4.3).sub(t.mul(freq.mul(0.8))).add(1.7)).mul(a).mul(mix(0.05, 0.16, k));
-  const lift = mix(-0.75, 0.12, smoothstep(0.02, 0.45, k)), len = mix(0.75, 1.35, k);
-  m.positionNode = anchor.add(vec3(wave2.add(w.mul(0.07).mul(a.mul(0.35).add(0.6))).sub((F.runner as N).x.sub((F.runnerPrev as N).x).mul(a).mul(3)), a.mul(len).mul(lift).add(wave).add(w.mul(sin(a.mul(5).sub(t.mul(freq)))).mul(0.012)), a.mul(len).mul(mix(0.35, 1, smoothstep(0.02, 0.4, k)))));
-  const stripe = smoothstep(0.03, 0.05, abs(fract(a.mul(1)).sub(0.86)));
-  m.colorNode = vec4(mix(vec3(0.95, 0.93, 0.85), vec3(1, 0.47, 0.03), stripe), 1); m.roughnessNode = float(0.8); m.emissiveNode = vec3(0.12, 0.045, 0).mul(vertexStage(a) as N);
-  return m;
-}

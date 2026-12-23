@@ -1,7 +1,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { Document, NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions'; import { meshopt } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer'; import { encodeToKTX2 } from 'ktx2-encoder'; import sharp from 'sharp';
-import { hex } from './assets/sdf.mjs'; import * as M from './assets/models.mjs'; import * as R from './assets/runner.mjs'; import * as P from './assets/flora.mjs'; import * as A from './assets/fauna.mjs'; import * as T from './assets/textures.mjs'; import { fetchScans, surfaces } from './assets/scans.mjs'; import * as H from './assets/photoscan.mjs'; import * as W from './assets/splash.mjs';
+import { hex } from './assets/sdf.mjs'; import * as M from './assets/models.mjs'; import * as P from './assets/flora.mjs'; import * as A from './assets/fauna.mjs'; import * as T from './assets/textures.mjs'; import { fetchScans, surfaces } from './assets/scans.mjs'; import * as H from './assets/photoscan.mjs'; import * as W from './assets/splash.mjs'; import * as I from './assets/iris.mjs';
 const out = path.join(path.dirname(fileURLToPath(import.meta.url)), '../public/assets'); fs.mkdirSync(out, { recursive: true });
 await MeshoptEncoder.ready; await MeshoptSimplifier.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
@@ -19,22 +19,24 @@ function thin(s, tris, err) {
   const [idx, e] = MeshoptSimplifier.simplifyWithAttributes(s.idx, s.pos, 3, attr, 5, [0.3, 0.3, 0.3, 1.5, 1.5], null, Math.min(tris * 3, s.idx.length), err, []), map = new Int32Array(n).fill(-1), keep = [], I = idx.map((v) => (map[v] < 0 && ((map[v] = keep.length), keep.push(v)), map[v]));
   const pick = (a, k) => { const o = new Float32Array(keep.length * k); keep.forEach((v, i) => o.set(a.subarray(v * k, v * k + k), i * k)); return o; }; return { pos: pick(s.pos, 3), nor: pick(s.nor, 3), uv: pick(s.uv, 2), idx: I, err: e };
 }
-async function glb(file, entries) {
+async function glb(file, entries, opt = {}) {
   const doc = new Document(), buf = doc.createBuffer(), scene = doc.createScene(), mat = doc.createMaterial('m').setRoughnessFactor(1).setMetallicFactor(0);
-  for (const { name, m, rig } of entries) {
+  const skins = new Map(); // entries that name the same `skin` hang on one skeleton
+  for (const { name, m, rig, skin: share = name } of entries) {
     const acc = (a, t) => doc.createAccessor().setType(t).setArray(a).setBuffer(buf), prim = doc.createPrimitive().setMaterial(mat).setIndices(acc(m.idx, 'SCALAR')).setAttribute('POSITION', acc(m.pos, 'VEC3')).setAttribute('NORMAL', acc(m.nor, 'VEC3')).setAttribute('TEXCOORD_0', acc(m.uv, 'VEC2')); if (m.col) prim.setAttribute('COLOR_0', acc(m.col, 'VEC3'));
     const node = doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(prim)); scene.addChild(node);
     if (rig) {
       const names = Object.keys(rig), J = new Uint8Array(m.weights.length * 4), W = new Float32Array(m.weights.length * 4);
       m.weights.forEach((w, i) => { const s = w.reduce((a, b) => a + b[1], 0); w.forEach(([b, v], k) => { J[i * 4 + k] = b; W[i * 4 + k] = v / s; }); });
       prim.setAttribute('JOINTS_0', acc(J, 'VEC4')).setAttribute('WEIGHTS_0', acc(W, 'VEC4'));
+      if (skins.has(share)) node.setSkin(skins.get(share)); else {
       const nodes = {}, ibm = new Float32Array(names.length * 16), skin = doc.createSkin(name + '_rig');
       names.forEach((b, i) => { const [par, p] = rig[b], pp = par ? rig[par][1] : [0, 0, 0]; nodes[b] = doc.createNode(b).setTranslation([p[0] - pp[0], p[1] - pp[1], p[2] - pp[2]]); (par ? nodes[par] : scene).addChild(nodes[b]); skin.addJoint(nodes[b]); ibm.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -p[0], -p[1], -p[2], 1], i * 16); });
-      skin.setInverseBindMatrices(acc(ibm, 'MAT4')); node.setSkin(skin);
+      skin.setInverseBindMatrices(acc(ibm, 'MAT4')); node.setSkin(skin); skins.set(share, skin); }
     }
     console.log(name.padEnd(14), (m.idx.length / 3 | 0) + ' tris', m.err?.toFixed(4));
   }
-  await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium' })); await io.write(path.join(out, file), doc); console.log('->', file, fs.statSync(path.join(out, file)).size);
+  await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium', ...opt })); await io.write(path.join(out, file), doc); console.log('->', file, fs.statSync(path.join(out, file)).size);
 }
 const half = (s, n) => { const h = n / 2, o = new Uint8Array(h * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < h; x++) for (let c = 0; c < 4; c++) o[(y * h + x) * 4 + c] = (s[(y * 2 * n + x * 2) * 4 + c] + s[(y * 2 * n + x * 2 + 1) * 4 + c] + s[((y * 2 + 1) * n + x * 2) * 4 + c] + s[((y * 2 + 1) * n + x * 2 + 1) * 4 + c]) / 4; return o; };
 async function pack(name, slices, o, n) { // KTX2 arrays: the encoder's public API has no array mode, so drive it directly
@@ -54,7 +56,13 @@ if (want('lago')) await glb('lago.glb', [
   ...plant('pinheiro', (l) => P.conifer(3, 14, l)), ...plant('pinheiro2', (l) => P.conifer(8, 9, l, { tint: [[0.72, 0.88, 0.66], [1.05, 1.05, 0.72]] })), ...plant('araucaria', (l) => P.conifer(5, 19, l, { umbrella: true })), ...plant('bosque0', (l) => P.grove(1, Math.min(2, l + 1))), ...plant('bosque1', (l) => P.grove(2, Math.min(2, l + 1))),
   ...plant('salgueiro', (l) => P.broadleaf(6, 8, l, { cell: 11, size: 1.5, cards: 210, spread: 0.33, low: 0.3, tint: [[0.8, 0.85, 0.7], [1.1, 1, 0.75]], bark: hex(0x8a8378), moss: hex(0x6b7046) })), ...plant('taboa', (l) => P.tuft(3, l, [[0.8, 0.9, 0.7], [1.1, 1.05, 0.8]], 9, 1.9)), ...plant('relva', (l) => P.tuft(12, l, [[0.7, 0.85, 0.6], [1.1, 1.05, 0.8]], 10, 0.95)),
   one('capivara', A.capivara(), 7000), one('garca', A.garca(), 6500), one('dourado', A.dourado(), 3500)]);
-if (want('chars')) await glb('characters.glb', [{ name: 'runner', m: (([b, h]) => R.join(simplify(b, 30000, 0.0012), simplify(h, 44000, 0.0008)))(R.runnerParts()), rig: R.runnerBones }, { name: 'cheetah', m: simplify(M.cheetah(), 12000, 0.006), rig: M.cheetahBones }, { name: 'racer', m: simplify(M.racer(), 9000) }, { name: 'jet', m: simplify(M.jet(), 9000) }]);
+if (want('chars')) await glb('characters.glb', [{ name: 'cheetah', m: simplify(M.cheetah(), 12000, 0.006), rig: M.cheetahBones }, { name: 'racer', m: simplify(M.racer(), 9000) }, { name: 'jet', m: simplify(M.jet(), 9000) }]);
+if (want('iris') || /^iris_/.test(only ?? '')) { // the runner: MakeHuman body, tailored and dressed; layer 0 is suit and skin, layer 1 everything she wears
+  const x = await I.iris(path.join(out, '../../node_modules/.cache/scans')), g = I.wardrobe(x), e = (name, m) => ({ name, m, rig: x.rig, skin: 'iris' }), part = (k) => want('iris') || only === k; // iris_malha, iris_cor and iris_rel rebuild one file
+  if (part('iris_malha')) await glb('iris.glb', [e('runner', { ...x.mesh, col: null }), e('runner_gear', g.gear), e('runner_hair', g.hair), e('runner_scarf', g.scarf), e('runner_lens', { ...g.lens })], { quantizeTexcoord: 16, quantizeNormal: 10 });
+  if (only === 'iris_malha') process.exit(0); const [b, q] = [await I.bake(x, 2048), await I.gearMaps(x)]; if (part('iris_cor')) await pack('iris_cor', [b.colour, q.colour], { isUASTC: false, isPerceptual: true, isSetKTX2SRGBTransferFunc: true, qualityLevel: 200 }, 2048);
+  if (part('iris_rel')) await pack('iris_rel', [b.relief, q.relief], { isUASTC: true, isPerceptual: false, isSetKTX2SRGBTransferFunc: false, needSupercompression: true, enableRDO: true, rdoQualityLevel: 2.5 }, 2048);
+}
 if (want('world')) {
   await glb('world.glb', [...lod('rock0', P.graniteBoulder(2, 1.05), [5000, 1200, 260]), ...lod('rock1', P.graniteBoulder(7, 1.25), [5000, 1200, 260]), ...lod('rock2', P.graniteBoulder(9, 0.62), [5000, 1200, 260]), ...lod('reef', P.ledge(true), [3500, 900, 220]), ...lod('portal', M.portal(), [9000, 2200, 500])]);
 }

@@ -72,11 +72,12 @@ export class Pipeline {
 
     if (q.motionSamples > 0) {
       const mb: N = Fn(() => {
-        const p = uv(), raw = velocity.sample(p).xy.mul(vec2(0.5, -0.5)).mul(this.blurScale), len = raw.length(), cap = mix(0.012, 0.034, saturate(k)), v = raw.mul(min(float(1), cap.div(max(len, 1e-5)))).toVar(), base = resolved.sample(p).toVar();
+        // the lens follows the runner, so she keeps only a trace of the smear
+        const p = uv(), here = velocity.sample(p), raw = here.xy.mul(vec2(0.5, -0.5)).mul(this.blurScale).mul(here.z.mul(-0.82).add(1)), len = raw.length(), cap = mix(0.012, 0.034, saturate(k)), v = raw.mul(min(float(1), cap.div(max(len, 1e-5)))).toVar(), base = resolved.sample(p).toVar();
         If(len.greaterThan(0.0012), () => {
           const jitter = interleavedGradientNoise(screenCoordinate.xy).sub(0.5), acc = vec3(0).toVar(), w = float(0).toVar();
           Loop({ start: 0, end: q.motionSamples, type: 'int', name: 'm' }, ({ m }: N) => {
-            const o = p.add(v.mul(float(m).add(jitter).div(q.motionSamples).sub(0.45))), sv = velocity.sample(o).level(0).xy.mul(vec2(0.5, -0.5)).length();
+            const o = p.add(v.mul(float(m).add(jitter).div(q.motionSamples).sub(0.45))), there = velocity.sample(o).level(0), sv = there.xy.mul(vec2(0.5, -0.5)).length().mul(mix(there.z.oneMinus(), 1, here.z));
             // slow neighbours (the runner, rivals) must not smear into the moving background
             const weight = saturate(sv.div(max(len, 1e-5)).mul(1.4)).add(0.01); acc.addAssign(resolved.sample(o).level(0).rgb.mul(weight)); w.addAssign(weight);
           });
@@ -115,6 +116,8 @@ export class Pipeline {
     const composite: N = Fn(() => {
       const p = uv(), c0 = p.sub(0.5), rad = c0.mul(vec2(1.25, 1)).length().mul(2), hi = smoothstep(0.62, 1.05, k), ca = c0.mul(rad.mul(rad)).mul(hi).mul(0.0055);
       const hdr = vec3((tex as N).sample(p.add(ca)).r, (tex as N).sample(p).g, (tex as N).sample(p.sub(ca)).b).toVar();
+      if (q.taa) { // the temporal filter softens fine texture; relative contrast against the four neighbours brings it back without halos
+        const px = vec2(1).div(F.resolution as N), lum = (x: number, y: number): N => luminance((tex as N).sample(p.add(px.mul(vec2(x, y)))).rgb), around = lum(1, 0).add(lum(-1, 0)).add(lum(0, 1)).add(lum(0, -1)).mul(0.25), here = luminance(hdr); hdr.mulAssign(here.sub(around).div(max(max(here, around), 1e-3)).mul(0.7).add(1).clamp(0.8, 1.22)); }
       if (glow) hdr.addAssign(glow.rgb); if (mist) { // depth-aware upsample keeps the half-resolution mist off nearby silhouettes
         const z0 = perspectiveDepthToViewZ(depth.sample(p).level(0).r, this.near, this.far).toVar(), sum = vec4(0).toVar(), w = float(1e-4).toVar(), px = vec2(1).div(F.resolution as N); for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const u = p.add(px.mul(vec2(x, y))), dz = abs(perspectiveDepthToViewZ(depth.sample(u).level(0).r, this.near, this.far).sub(z0)).div(max(abs(z0), 0.1)), k = exp(dz.mul(-24)).add(1e-3); sum.addAssign((mist as N).sample(u).mul(k)); w.addAssign(k); }
         const f = sum.div(w).toVar(); hdr.assign(hdr.mul(f.a.clamp(0, 1)).add(f.rgb)); }

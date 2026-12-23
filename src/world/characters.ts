@@ -1,6 +1,8 @@
-import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, MathUtils, Vector3, type Bone, type Material, type SkinnedMesh } from 'three/webgpu';
+import { BufferAttribute, BufferGeometry, Group, Mesh, MathUtils, Vector3, type Bone, type Material, type SkinnedMesh } from 'three/webgpu';
 import { uniform } from '../render/tsl.ts';
-import { characterMaterial, heroFlash, runnerMaterial, scarfMaterial, vehicleMaterial, faunaMaterial, type Textures } from '../render/materials.ts';
+import { irisCollarMaterial, irisHairMaterial, irisLensMaterial, irisMaterial, scarfMaterial } from '../render/iris.ts';
+import { LAYER_BEAUTY } from '../render/water.ts';
+import { characterMaterial, heroFlash, vehicleMaterial, faunaMaterial, type Textures } from '../render/materials.ts';
 import { F } from '../render/frame.ts';
 import type { Assets } from '../render/assets.ts';
 import type { Game } from '../sim/game.ts';
@@ -15,20 +17,16 @@ function rig<K extends string>(mesh: SkinnedMesh, names: readonly K[]): { group:
   group.add(bones[0], mesh); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; return { group, b: Object.fromEntries(names.map((n, i) => [n, bones[i]])) as Record<K, Bone> };
 }
 
-/** Quantized skinned vertices only make sense through the bind matrices: recover the rest pose in metres for the painted outfit. */
-function addRestPose(m: SkinnedMesh, rootY: number): void {
-  const p = m.geometry.getAttribute('position'), M = new Matrix4().makeTranslation(0, rootY, 0).multiply(m.skeleton.boneInverses[0]), v = new Vector3(), out = new Float32Array(p.count * 3);
-  for (let i = 0; i < p.count; i++) { v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(M); out.set([v.x, v.y, v.z], i * 3); } m.geometry.setAttribute('rest', new BufferAttribute(out, 3));
-}
-
 export class Runner {
   readonly group: Group; private b: Record<(typeof RUNNER)[number], Bone>; private hipsY: number; private phase = 0; private air = 0; private low = 0; private anchor = uniform(new Vector3()); private tmp = new Vector3(); readonly scarf: Mesh;
   /** Fires on every footfall. */ onStep: () => void = () => undefined;
   constructor(a: Assets) {
-    const r = rig(a.runner, RUNNER); this.group = r.group; this.b = r.b; this.hipsY = r.b.hips.position.y; addRestPose(a.runner, 0.93); a.runner.material = runnerMaterial(); this.group.name = 'Iris';
-    const S = 36, g = new BufferGeometry(), al: number[] = [], ac: number[] = [], pos: number[] = [], idx: number[] = []; for (let i = 0; i <= S; i++) for (const w of [-1, 0, 1]) { al.push(i / S); ac.push(w); pos.push(w * 0.07, 0, i / S); } for (let i = 0; i < S; i++) for (let j = 0; j < 2; j++) { const o = i * 3 + j; idx.push(o, o + 1, o + 3, o + 1, o + 4, o + 3); }
+    const R = a.runner, maps = a.textures.iris, r = rig(R.body, RUNNER); this.group = r.group; this.b = r.b; this.hipsY = r.b.hips.position.y; this.group.name = 'Iris';
+    R.body.material = irisMaterial(maps, 0); R.gear.material = irisMaterial(maps, 1); R.hair.material = irisHairMaterial(maps); R.scarf.material = irisCollarMaterial(); R.lens.material = irisLensMaterial();
+    for (const m of [R.gear, R.hair, R.scarf, R.lens]) { m.frustumCulled = false; m.castShadow = m.receiveShadow = m !== R.lens; this.group.add(m); } R.lens.layers.set(LAYER_BEAUTY);
+    const S = 56, C = 8, g = new BufferGeometry(), al: number[] = [], ac: number[] = [], pos: number[] = [], idx: number[] = []; for (let i = 0; i <= S; i++) for (let j = 0; j <= C; j++) { const w = (j / C) * 2 - 1; al.push(i / S); ac.push(w); pos.push(w * 0.07, 0, i / S); } for (let i = 0; i < S; i++) for (let j = 0; j < C; j++) { const o = i * (C + 1) + j, q = o + C + 1; idx.push(o, o + 1, q, o + 1, q + 1, q); }
     g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('along', new BufferAttribute(new Float32Array(al), 1)); g.setAttribute('across', new BufferAttribute(new Float32Array(ac), 1)); g.setIndex(idx); g.computeVertexNormals();
-    this.scarf = new Mesh(g, scarfMaterial(this.anchor)); this.scarf.frustumCulled = false; this.scarf.castShadow = false; this.scarf.name = 'Cachecol';
+    this.scarf = new Mesh(g, scarfMaterial(this.anchor)); this.scarf.frustumCulled = false; this.scarf.castShadow = this.scarf.receiveShadow = true; this.scarf.name = 'Cachecol';
   }
   update(game: Game, dt: number): void {
     const b = this.b, k = game.factor, walk = 1 - smoothstep(k, 0.05, 0.32), dash = smoothstep(k, 0.5, 0.78), cadence = lerp(1.7, 4.6, smoothstep(k, 0, 0.6)), old = this.phase; this.phase += dt * cadence * Math.PI; if (game.y === 0 && Math.floor(old / Math.PI) !== Math.floor(this.phase / Math.PI)) this.onStep();
@@ -45,12 +43,12 @@ export class Runner {
     this.low = damp(this.low, game.sliding > 0 && game.y < 0.3 ? 1 : 0, 20, dt); const low = this.low;
     if (low > 0.005) { // skid: sitting back on one bent leg, the other cutting the water ahead
       const to = (r: { x: number; y: number; z: number }, x: number, y = 0, z = 0) => { r.x = lerp(r.x, x, low); r.y = lerp(r.y, y, low); r.z = lerp(r.z, z, low); }, shake = Math.sin(this.phase * 3) * 0.03;
-      b.hips.position.y -= 0.6 * low; to(b.hips.rotation, 0.6, 0.3); to(b.spine.rotation, -0.16, -0.12); to(b.chest.rotation, -0.18, -0.1); b.neck.rotation.x = lerp(b.neck.rotation.x, -0.12, low); to(b.head.rotation, -0.12, 0);
-      to(b.legL.rotation, 0.74 + shake); to(b.shinL.rotation, -0.08); to(b.footL.rotation, 0.25); to(b.legR.rotation, 1.2); to(b.shinR.rotation, -2.2 + shake); to(b.footR.rotation, 0.3); to(b.armL.rotation, 0.75, 0, 0.75); to(b.foreL.rotation, 0.5); to(b.armR.rotation, -0.95, 0, -0.85); to(b.foreR.rotation, 0.25);
+      b.hips.position.y = lerp(b.hips.position.y, 0.4 + shake * 0.15, low); to(b.hips.rotation, 0.6, 0.3); to(b.spine.rotation, -0.16, -0.12); to(b.chest.rotation, -0.18, -0.1); b.neck.rotation.x = lerp(b.neck.rotation.x, -0.12, low); to(b.head.rotation, -0.12, 0);
+      to(b.legL.rotation, 0.72 + shake); to(b.shinL.rotation, -0.12); to(b.footL.rotation, -0.84); to(b.legR.rotation, 1.2); to(b.shinR.rotation, -2.2 + shake); to(b.footR.rotation, 0.42); to(b.armL.rotation, 0.75, 0, 0.75); to(b.foreL.rotation, 0.5); to(b.armR.rotation, -0.95, 0, -0.85); to(b.foreR.rotation, 0.25);
     }
     const sway = Math.sin(p) * lerp(0.05, 0.16, 1 - walk), bounce = Math.sin(p * 2 + 0.8), droop = lerp(-0.95, 0.12, smoothstep(k, 0.02, 0.4)); b.pony.rotation.set(droop * 0.6 + bounce * 0.07, sway - bank * 0.6, 0); b.pony2.rotation.set(droop * 0.35 + Math.sin(p * 2 - 0.4) * 0.12, sway * 1.4 - bank * 0.5, 0);
     const stun = game.stun > 0 ? Math.max(0, game.stun - 0.7) : 0; this.group.position.set(game.x, game.y, 0); this.group.rotation.set(0, -bank * 0.5, bank + Math.sin(game.stun * 30) * stun * 0.22); heroFlash.value = stun;
-    this.group.updateMatrixWorld(true); b.neck.getWorldPosition(this.tmp); this.anchor.value.set(this.tmp.x, this.tmp.y - 0.01, this.tmp.z + 0.07);
+    this.group.updateMatrixWorld(true); b.neck.getWorldPosition(this.tmp); this.anchor.value.set(this.tmp.x, this.tmp.y + 0.005, this.tmp.z + 0.085);
   }
 }
 

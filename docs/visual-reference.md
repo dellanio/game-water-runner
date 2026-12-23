@@ -128,7 +128,8 @@ muted colours, 35 mm lens, fine film grain, real-time speed, no text.
 ```
 
 ## 7. O que ainda separa o jogo do vídeo
-- **Animais e personagem** são esculpidos por código. Pelo, pena e escama de verdade pedem modelo escaneado ou gerado em ferramenta paga.
+- **Animais** são esculpidos por código. Pelo, pena e escama de verdade pedem modelo escaneado ou gerado em ferramenta paga.
+- **A personagem** usa malha humana e pele fotografada, mas o cabelo é feito de mechas planas e o tecido não simula dobras em movimento. Num close parado a imagem de referência ainda ganha.
 - **Folhas** saem de um atlas vetorial. De longe convencem; a 2 m, não.
 - **Margem próxima** na Laguna e no Amazonas tem menos detalhe que um escaneamento 3D de rocha e raiz. No São Francisco, paredão e pedras já são escaneados.
 - **60 fps** não foi medido numa GPU real. O espelho desenha o cenário outra vez (15% do quadro na medição por software) e é o primeiro corte se faltar tempo.

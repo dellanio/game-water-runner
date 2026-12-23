@@ -5,7 +5,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { PhaseId } from '../sim/phases.ts';
 import type { Maps, Textures } from './materials.ts';
 
-export interface Assets { textures: Textures; runner: SkinnedMesh; cheetah: SkinnedMesh; racer: Mesh; jet: Mesh; world: Map<string, BufferGeometry[]> }
+export type RunnerPart = 'body' | 'gear' | 'hair' | 'scarf' | 'lens';
+export interface Assets { textures: Textures; /** Body, gear, hair, collar and lens on one skeleton. */ runner: Record<RunnerPart, SkinnedMesh>; cheetah: SkinnedMesh; racer: Mesh; jet: Mesh; world: Map<string, BufferGeometry[]> }
 
 /** Meshopt files store int16 positions in [-1, 1]; baking the node scale into them would overflow, so go to floats first. */
 export function dequantize(g: BufferGeometry): BufferGeometry {
@@ -37,11 +38,11 @@ export async function loadKit(renderer: WebGPURenderer, phase: PhaseId): Promise
 
 export async function loadAssets(renderer: WebGPURenderer, progress: (f: number) => void): Promise<Assets> {
   const ktx = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`).detectSupport(renderer);
-  let done = 0; const step = async <T>(p: Promise<T>): Promise<T> => { const r = await p; progress(++done / 11); return r; };
+  let done = 0; const step = async <T>(p: Promise<T>): Promise<T> => { const r = await p; progress(++done / 14); return r; };
   const tex = async (f: string) => { const t = await image(ktx, f); t.wrapS = t.wrapT = RepeatWrapping; t.anisotropy = 8; return t; };
-  const [foam, splash, scanColor, scanRelief, scans, waterA, masks, albedo, relief, chars, props] = await Promise.all([step(tex('espuma.ktx2')), step(tex('respingo.ktx2')), step(tex('escaneado_cor.ktx2')), step(tex('escaneado_rel.ktx2')), step(model('escaneado.glb')), step(tex('water_a.ktx2')), step(tex('masks.ktx2')), step(tex('superficie_cor.ktx2')), step(tex('superficie_rel.ktx2')), step(model('characters.glb')), step(model('world.glb'))]);
-  ktx.dispose(); splash.wrapS = splash.wrapT = ClampToEdgeWrapping; splash.anisotropy = 1; albedo.colorSpace = scanColor.colorSpace = SRGBColorSpace;
+  const [irisColor, irisRelief, iris, foam, splash, scanColor, scanRelief, scans, waterA, masks, albedo, relief, chars, props] = await Promise.all([step(tex('iris_cor.ktx2')), step(tex('iris_rel.ktx2')), step(model('iris.glb')), step(tex('espuma.ktx2')), step(tex('respingo.ktx2')), step(tex('escaneado_cor.ktx2')), step(tex('escaneado_rel.ktx2')), step(model('escaneado.glb')), step(tex('water_a.ktx2')), step(tex('masks.ktx2')), step(tex('superficie_cor.ktx2')), step(tex('superficie_rel.ktx2')), step(model('characters.glb')), step(model('world.glb'))]);
+  ktx.dispose(); splash.wrapS = splash.wrapT = ClampToEdgeWrapping; splash.anisotropy = 1; albedo.colorSpace = scanColor.colorSpace = irisColor.colorSpace = SRGBColorSpace;
   const find = <T>(root: { getObjectByName(n: string): unknown }, n: string): T => { const o = root.getObjectByName(n); if (!o) throw new Error(`asset ausente: ${n}`); return o as T; };
   const world = lods(scans.scene, lods(props.scene, new Map()));
-  return { textures: { waterA, masks, foam, splash, albedo, relief, scanned: { color: scanColor, relief: scanRelief } }, runner: find(chars.scene, 'runner'), cheetah: find(chars.scene, 'cheetah'), racer: find(chars.scene, 'racer'), jet: find(chars.scene, 'jet'), world };
+  return { textures: { waterA, masks, foam, splash, albedo, relief, scanned: { color: scanColor, relief: scanRelief }, iris: { color: irisColor, relief: irisRelief } }, runner: { body: find(iris.scene, 'runner'), gear: find(iris.scene, 'runner_gear'), hair: find(iris.scene, 'runner_hair'), scarf: find(iris.scene, 'runner_scarf'), lens: find(iris.scene, 'runner_lens') }, cheetah: find(chars.scene, 'cheetah'), racer: find(chars.scene, 'racer'), jet: find(chars.scene, 'jet'), world };
 }

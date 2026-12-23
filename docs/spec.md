@@ -13,7 +13,7 @@ Runner incremental 3D: de 5 km/h à velocidade da luz, cada marco com sensação
 | Camada | Físico | Dirigido por arte |
 |---|---|---|
 | Luz | sol direcional, IBL (PMREM), Fresnel, absorção Beer-Lambert | sol sempre baixo e à frente, oscilando entre as margens |
-| Personagem | mesma luz, sombra e AO da cena | cores do uniforme acima da saturação da cena, para leitura |
+| Personagem | mesma luz, sombra e AO da cena | uniforme é a cor mais saturada da cena, para leitura |
 | Céu | Rayleigh + Mie numérico, cumulus com raymarching | cobertura por rio |
 | Superfícies | seis escaneamentos com albedo, normal e rugosidade; paredão e pedras do cânion são fotogrametria | tom macro pintado no modelo; faixas de cor e verniz do deserto no paredão |
 | Onda da corrida | relevo na malha da água, gotas em voo balístico, luz do IBL e do sol | altura limitada para nunca tapar um obstáculo a 30 m |
@@ -23,6 +23,7 @@ three.js r188 `WebGPURenderer` + TSL (fallback WebGL2), TypeScript, Vite, Vitest
 
 Modelos são **gerados por código** (`npm run assets`): SDF → surface nets → glTF com Meshopt e LODs.
 Superfícies são **fotografias CC0** da Poly Haven (arenito, rocha, rocha com musgo, solo, relva, casca), em dois arrays KTX2. Um array só mantém todo material abaixo do limite de 16 texturas do WebGPU.
+A corredora é uma **malha humana CC0** (MakeHuman) no esqueleto do jogo: 44 mil triângulos em cinco malhas, dois arrays de textura 2048² com duas camadas (corpo; equipamento). O traje é costurado por código sobre a pose de repouso: painéis, vivos dourados, zíper, pontos, rugas nas juntas e grão, com relevo e rugosidade próprios. Pele com luz que atravessa, cabelo em mechas recortadas com brilho anisotrópico, cachecol de tricô com franja.
 Paredões, pedras e tronco seco do sertão são **modelos escaneados CC0** (`tools/assets/photoscan.mjs`): malha reduzida a três LODs, cor com cavidades, normal e rugosidade próprias.
 Espuma e respingo são **simulados e assados** (`tools/assets/splash.mjs`): um filme de 2×8 quadros com milhares de gotas em voo e um campo de espuma que rareia de manta para renda.
 
