@@ -9,18 +9,18 @@
     720
    ],
    "ms": {
-    "Cena HDR": 2907.1,
-    "Reflexo": 730.678,
-    "Pre-passe": 718.76,
-    "Sombras (CSM)": 220.748,
-    "TRAA": 127.09,
-    "Render Pipeline": 118.883,
-    "MotionBlur / RTT": 83.957,
-    "Nevoa / RTT": 76.618,
-    "AO": 75.215,
-    "Bloom": 61.441,
-    "SSS": 10.375,
-    "Auto exposicao": 0.146
+    "Cena HDR": 3205.317,
+    "Reflexo": 776.104,
+    "Pre-passe": 769.817,
+    "Sombras (CSM)": 244.033,
+    "Render Pipeline": 136.6,
+    "TRAA": 130.418,
+    "MotionBlur / RTT": 101.591,
+    "Nevoa / RTT": 88.17,
+    "AO": 87.431,
+    "Bloom": 72.495,
+    "SSS": 11.068,
+    "Auto exposicao": 0.178
    },
    "kmh": 34,
    "inst": 1527
@@ -31,18 +31,18 @@
     720
    ],
    "ms": {
-    "Cena HDR": 2985.799,
-    "Pre-passe": 770.763,
-    "Reflexo": 708.661,
-    "Sombras (CSM)": 195.428,
-    "Render Pipeline": 119.289,
-    "TRAA": 116.209,
-    "MotionBlur / RTT": 96.866,
-    "Nevoa / RTT": 79.276,
-    "AO": 76.877,
-    "Bloom": 65.795,
-    "SSS": 10.817,
-    "Auto exposicao": 0.128
+    "Cena HDR": 3141.243,
+    "Pre-passe": 803.63,
+    "Reflexo": 778.549,
+    "Sombras (CSM)": 219.659,
+    "Render Pipeline": 128.46,
+    "MotionBlur / RTT": 122.021,
+    "TRAA": 119.714,
+    "AO": 87.049,
+    "Nevoa / RTT": 81.283,
+    "Bloom": 69.163,
+    "SSS": 11.766,
+    "Auto exposicao": 0.184
    },
    "kmh": 108,
    "inst": 1734
@@ -53,18 +53,18 @@
     720
    ],
    "ms": {
-    "Cena HDR": 5384.091,
-    "Reflexo": 1327.22,
-    "Pre-passe": 942.383,
-    "Sombras (CSM)": 298.718,
-    "Render Pipeline": 121.099,
-    "TRAA": 116.885,
-    "MotionBlur / RTT": 114.674,
-    "Nevoa / RTT": 79.928,
-    "AO": 77.251,
-    "Bloom": 65.871,
-    "SSS": 11.714,
-    "Auto exposicao": 0.133
+    "Cena HDR": 5761.04,
+    "Reflexo": 1458.437,
+    "Pre-passe": 976.76,
+    "Sombras (CSM)": 304.871,
+    "TRAA": 138.147,
+    "Render Pipeline": 128.512,
+    "MotionBlur / RTT": 127.634,
+    "AO": 89.295,
+    "Nevoa / RTT": 84.376,
+    "Bloom": 70.577,
+    "SSS": 12.292,
+    "Auto exposicao": 0.172
    },
    "kmh": 64,
    "inst": 1348
@@ -75,18 +75,18 @@
     720
    ],
    "ms": {
-    "Cena HDR": 2874.125,
-    "Reflexo": 689.817,
-    "Pre-passe": 567.562,
-    "Sombras (CSM)": 415.475,
-    "TRAA": 126.696,
-    "Render Pipeline": 120.654,
-    "MotionBlur / RTT": 115.67,
-    "AO": 80.189,
-    "Nevoa / RTT": 77.054,
-    "Bloom": 65.322,
-    "SSS": 13.475,
-    "Auto exposicao": 0.133
+    "Cena HDR": 2855.328,
+    "Reflexo": 701.571,
+    "Pre-passe": 551.177,
+    "Sombras (CSM)": 433.111,
+    "TRAA": 129.729,
+    "Render Pipeline": 124.139,
+    "MotionBlur / RTT": 120.43,
+    "Nevoa / RTT": 82.098,
+    "AO": 79.857,
+    "Bloom": 67.193,
+    "SSS": 11.919,
+    "Auto exposicao": 0.136
    },
    "kmh": 64,
    "inst": 1073
@@ -125,5 +125,15 @@
  "personagem_antes_depois": {
   "antes": 5982,
   "depois": 6011
+ },
+ "surfe_antes_depois": {
+  "run": {
+   "antes (51552fb)": 5261,
+   "depois": 5623
+  },
+  "canion": {
+   "antes (51552fb)": 5565,
+   "depois": 5157
+  }
  }
 }

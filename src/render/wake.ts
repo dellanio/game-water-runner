@@ -22,13 +22,18 @@ const stands = (zw: N): N => smoothstep(-0.6, 1.9, zw).mul(exp(max(max(zw, 0).su
 const tall: N = mix(0.18, 0.5, smoothstep(0.03, 0.5, F.factor as N));
 /** Where spray leaves the water on one side of the runner: her feet, or the lip of the wave when that side is the outer one. x is relative to her. */
 export const lip = (z: N, side: N | number, out: N): { x: N; y: N } => ({ x: bend(max(z, 0)).add(lipOut(z).mul(out).mul(side)), y: stands(z).mul(tall).mul(out).mul(0.92) });
+/** Bends the sheet along the trail and lines its columns up with the lip of a turn, so the ridge follows edges instead of cutting across them in teeth. Takes a column of the sheet, gives metres from the runner. */
+export function follow(column: N, zw: N): N {
+  const z = max(zw, 0), C = F.carve as N, out = C.greaterThan(0).select(-1, 1) as N /* never 0: that would fold the river onto one line */, u = column.mul(out), home = 1.4, to = mix(home, lipOut(z), smoothstep(0, 0.12, abs(C)));
+  return bend(z).add(u.greaterThan(0).select(min(u, home).mul(to.div(home)).add(max(u.sub(home), 0)), u).mul(out));
+}
 export function wake(x: N, zw: N): Wake {
   const k = F.factor as N, R = F.runner as N, C = F.carve as N, z = max(zw, 0), air = smoothstep(1.2, 0.2, R.y), dx = x.sub(R.x).sub(bend(z));
   const width = z.mul(mix(0.5, 0.24, k)).add(0.16).add(sqrt(z).mul(0.2)), side = abs(dx).div(width), life = exp(z.mul(mix(-0.3, -0.03, k))).mul(smoothstep(0.0, 0.12, k)).mul(air).mul(smoothstep(-0.25, 0.1, zw));
   // hollow and steep inside, where the edge cuts; long and round outside, where it falls back
   const u = dx.mul(C.sign()).negate(), at = u.sub(lipOut(z)), inner = exp(min(at, 0).div(z.mul(0.09).add(0.2))), outer = exp(max(at, 0).div(z.mul(0.2).add(0.4)).pow(2).negate()), up = stands(zw);
   // the lip breaks white and slides down the back; the face stays glass, with a few torn threads
-  const broken = exp(min(at, 0).div(z.mul(0.02).add(0.05))).mul(0.95).mul(exp(max(at, 0).div(z.mul(0.22).add(0.62)).pow(2).negate()));
+  const broken = exp(min(at, 0).div(z.mul(0.025).add(0.06))).mul(exp(z.mul(-0.07))).mul(exp(max(at, 0).div(z.mul(0.22).add(0.62)).pow(2).negate()));
   return { dx, z, side, life, crest: exp(side.sub(1).mul(mix(3.2, 4.4, smoothstep(0, 4, z))).pow(2).negate()).mul(life), wall: inner.mul(outer).mul(up), broken: broken.mul(up), lee: u.sign().mul(abs(C)) };
 }
 /** Metres above the river: a trough where the feet press, two curling crests, the mound of water closing behind them, and the wall a turn lifts. */

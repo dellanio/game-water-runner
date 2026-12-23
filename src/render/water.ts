@@ -4,7 +4,7 @@ import { B, F, SCROLL_PERIOD, trackPosition, type N } from './frame.ts';
 import type { Atmosphere } from './atmosphere.ts';
 import type { Textures } from './materials.ts';
 import type { Reflection } from './reflection.ts';
-import { churned, wake, wakeHeight, wakeSlope, waterGeometry } from './wake.ts';
+import { churned, follow, wake, wakeHeight, wakeSlope, waterGeometry } from './wake.ts';
 
 export const LAYER_BEAUTY = 1, LAYER_PREPASS = 2;
 const tile = (n: number): number => n / SCROLL_PERIOD;
@@ -32,7 +32,7 @@ function surface(t: Textures, p: N, lift: N): N {
 }
 
 export function createWater(t: Textures, sky: Atmosphere, mirror: Reflection, occlusion: N | null): { main: Mesh; pre: Mesh; dispose(): void } {
-  const geo = waterGeometry(), across = positionLocal.x.add((F.runner as N).x), raised = vec3(across, wakeHeight(across, positionLocal.z), positionLocal.z), lift = varying(wakeSlope(across, positionLocal.z));
+  const geo = waterGeometry(), across = follow(positionLocal.x, positionLocal.z).add((F.runner as N).x), raised = vec3(across, wakeHeight(across, positionLocal.z), positionLocal.z), lift = varying(wakeSlope(across, positionLocal.z));
   const p = trackPosition, foamMap = texture(t.foam) as N;
   const m = new MeshStandardNodeMaterial(); m.name = 'Water'; m.userData.scrolls = true; (m as N).setupEnvironment = () => null; // reflections come from the mirror pass, not from image-based light
   m.positionNode = raised;
@@ -66,7 +66,7 @@ export function createWater(t: Textures, sky: Atmosphere, mirror: Reflection, oc
     // whatever stands in the way breaks the current: a bright collar keeps dark obstacles readable on dark water
     const collar = smoothstep(2.6, 0.5, shore).mul(smoothstep(0.55, 0.8, fn.mul(0.6).add(smoothstep(2.4, 0, shore).mul(0.62)))).mul(1.35).mul(smoothstep(150, 70, dist)).mul(smoothstep(10.4, 8.8, abs(positionWorld.x))), foam = saturate(line.add(collar).add(s.z)).toVar();
     // foam is a bed of bubbles: it has its own shading, leans towards the light on every slope and lets the river show where it is thin
-    const facing = saturate(dot(N3, F.sunDir as N).mul(1.5).add(0.32)), bed = ft.g.mul(0.62).add(0.5).mul(mix(0.62, 1.1, smoothstep(0.1, 0.9, ft.b)));
+    const facing = max(saturate(dot(N3, F.sunDir as N).mul(1.5).add(0.32)), wall.mul(0.9)) /* sun comes through the lip */, bed = ft.g.mul(0.62).add(0.5).mul(mix(0.62, 1.1, smoothstep(0.1, 0.9, ft.b)));
     const lit = sunC.mul(sunUp.mul(0.24).add(0.035)).mul(facing.mul(0.75).add(0.4)).add(skyC.mul(0.62)).mul(bed), milk = (B.shallow as N).mul(1.7).add(vec3(0.05, 0.07, 0.07)).mul(light), wet = mix(body, body.mul(0.6).add(milk.mul(0.55)), s.w.mul(0.55)), out = mix(mix(wet, refl, fres), lit.mul(vec3(0.88, 0.92, 0.92)), foam.mul(0.86)).toVar();
     if (occlusion) out.mulAssign(mix(0.55, 1, occlusion));
     return vec4(out, foam);
