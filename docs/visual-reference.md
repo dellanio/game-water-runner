@@ -28,7 +28,7 @@ O jogo estava duas vezes mais claro, sem preto de verdade e com água turquesa.
 
 | Traço do vídeo | Causa | Onde está no jogo |
 |---|---|---|
-| Bordas acesas, silhuetas legíveis | sol a 9–25° de elevação, até 38° do eixo da câmera | `LOOKS` em `src/render/frame.ts` |
+| Bordas acesas, silhuetas legíveis | sol a 5–31° de elevação, até 38° do eixo da câmera | `LOOKS` em `src/render/frame.ts` |
 | Céu com volume | cumulus com autossombra e borda acesa | `src/render/clouds.ts`: raymarching num panorama, refeito em 64 faixas |
 | Água escura e viva | espelho da cena + Fresnel; cada onda consulta o próprio raio refletido | `src/render/reflection.ts`, `src/render/water.ts` |
 | Coluna de sol quebrada | variância das ondas cresce com a distância | `spread` em `water.ts` |
@@ -44,7 +44,7 @@ Dois traços do vídeo ficaram de fora de propósito: **desfoque de fundo** e **
 Refaça a imagem do jogo para parecer filmagem de um lago ao amanhecer. Mantenha a jogabilidade.
 
 LUZ
-- Sol baixo: 9° a 25° de elevação, de frente para a câmera, desvio máximo de 38° para os lados.
+- Sol baixo: 5° a 30° de elevação, de frente para a câmera, desvio máximo de 38° para os lados.
 - Luz principal quente, preenchimento frio vindo do céu. Nenhuma luz ambiente constante.
 - Folhas e capim com translucidez contra o sol. Nada de contorno desenhado.
 

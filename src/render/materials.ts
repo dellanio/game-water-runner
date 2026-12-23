@@ -1,5 +1,5 @@
 import { DoubleSide, FrontSide, MeshStandardNodeMaterial, PhysicalLightingModel, type Texture } from 'three/webgpu';
-import { BRDF_Lambert, Fn, abs, attribute, cameraViewMatrix, cos, diffuseColor, dot, exp, float, fract, fwidth, interleavedGradientNoise, luminance, max, mix, normalFlat, normalView, normalWorldGeometry, normalize, positionGeometry, positionLocal, positionViewDirection, positionWorld, pow, saturate, screenCoordinate, sin, smoothstep, sqrt, texture, transformNormalToView, uniform, uv, varying, vec2, vec3, vec4, vertexColor, vertexStage } from './tsl.ts';
+import { BRDF_Lambert, Fn, abs, attribute, cameraViewMatrix, cos, diffuseColor, dot, exp, float, fract, fwidth, interleavedGradientNoise, luminance, max, mix, normalFlat, normalView, normalWorldGeometry, normalize, positionGeometry, positionLocal, positionViewDirection, positionWorld, pow, saturate, screenCoordinate, sin, smoothstep, specularColor, specularColorBlended, specularF90, sqrt, texture, transformNormalToView, uniform, uv, varying, vec2, vec3, vec4, vertexColor, vertexStage } from './tsl.ts';
 import { RIVERS, riverHeight } from '../world/river.ts';
 import { blend, ground, scan, variation, type ScanId, type Surface } from './surface.ts';
 import type { PhaseId } from '../sim/phases.ts';
@@ -24,7 +24,7 @@ export function propMaterial(t: Textures, { scan: id = 'rock', top, cover = 0.5,
   if (top) { const g = scan(t.albedo, t.relief, top, p, n, repeats, bump), k = smoothstep(0.35, 0.65, n.y.mul(0.75).add(blot.sub(0.5).mul(1.3)).add(cover - 0.5)); color = mix(color, g.color, k); rough = mix(rough, g.rough, k); normal = mix(normal, g.normal, k); }
   if (matte) color = color.mul(mix(vec3(0.2, 0.26, 0.2), vec3(0.62, 0.66, 0.42), masks.sample(vec2(p.x.add(p.y), p.z.sub(p.y.mul(0.7))).mul(tile(137))).g)); // leaf clumps
   const wet = smoothstep(0.5, 0.05, p.y.add(blot.mul(0.3)).add(sin(p.x.mul(2).add((F.time as N).mul(1.3))).mul(0.03))).mul(stone), base = mix(vc, color.mul(blot.mul(0.5).add(0.76)), stone).mul(mix(1, 0.42, wet)).toVar();
-  m.colorNode = vec4(base, 1); m.normalNode = transformNormalToView(normalize(mix(n, normal, stone.mul(mix(1, 0.75, wet))))); m.roughnessNode = matte ? float(1) : mix(mix(rm.x, rough, stone), 0.13, wet.mul(0.9)).clamp(0.05, 1); m.metalnessNode = rm.y;
+  m.colorNode = vec4(base, 1); m.normalNode = transformNormalToView(normalize(mix(n, normal, stone.mul(mix(1, 0.75, wet))))); if (matte) dull(m); m.roughnessNode = matte ? float(1) : mix(mix(rm.x, rough, stone), 0.13, wet.mul(0.9)).clamp(0.05, 1); m.metalnessNode = rm.y;
   m.emissiveNode = base.mul(caustics(masks, p, max(p.y.negate(), 0))).mul(F.sunColor as N).mul(saturate((F.sunDir as N).y)).mul(0.16).add(vec3(1, 0.55, 0.13).mul(rm.y).mul(sin((F.time as N).mul(3)).mul(0.08).add(0.3)));
   return m;
 }
@@ -45,9 +45,11 @@ export function mountainMaterial(t: Textures): MeshStandardNodeMaterial {
   // patches of sunlight sliding over the slopes under broken cloud
   m.colorNode = vec4(vc.mul(luminance(variation(s, 'moss')).mul(0.6).add(0.4)).mul(smoothstep(0.42, 0.58, sun).mul(0.75).add(0.4)), 1); m.normalNode = transformNormalToView(s.normal); m.roughnessNode = float(0.95); m.metalnessNode = float(0); return m;
 }
+/** Leaf masses shadow themselves: without this, Fresnel turns every backlit crown white at grazing angles. */
+function dull(m: MeshStandardNodeMaterial): void { (m as N).setupSpecular = () => { (specularColor as N).assign(vec3(0.02)); (specularColorBlended as N).assign(vec3(0.02)); (specularF90 as N).assign(0.05); }; }
 /** Leaf cards: crown-shaped normals, light glowing through the blades, wind that grows with height. */
 export function foliageMaterial(atlas: Texture, masks: Texture): MeshStandardNodeMaterial {
-  const m = new MeshStandardNodeMaterial({ side: DoubleSide }); m.name = 'Foliage'; m.userData.scrolls = true; const tex = texture(atlas) as N, t = F.time as N, w = positionLocal, track = (F.scroll as N).sub(w.z);
+  const m = new MeshStandardNodeMaterial({ side: DoubleSide }); m.name = 'Foliage'; m.userData.scrolls = true; dull(m); const tex = texture(atlas) as N, t = F.time as N, w = positionLocal, track = (F.scroll as N).sub(w.z);
   const gust = sin(track.mul((Math.PI * 2 * 24) / SCROLL_PERIOD).add(w.x.mul(0.21)).add(t.mul(1.3))), flutter = sin(track.mul((Math.PI * 2 * 260) / SCROLL_PERIOD).add(w.x.mul(2.3)).add(w.y.mul(1.9)).add(t.mul(4.1))), amp = smoothstep(0.2, 14, w.y); m.positionNode = w.add(vec3(gust.mul(0.22).mul(amp).add(flutter.mul(0.035)), flutter.mul(0.03), flutter.mul(0.03)));
   const mip = max(fwidth(uv().x), fwidth(uv().y)).mul(1024).log2().max(0); m.opacityNode = tex.a.mul(mip.mul(0.1).add(1)); /* hashed cut-off: minified needles average to partial coverage, which TRAA resolves into soft edges */ m.alphaTestNode = mix(0.42, interleavedGradientNoise(screenCoordinate.xy.add((F.time as N).mul(60).mod(64).floor().mul(5.588))).mul(0.8).add(0.1), saturate(mip.sub(0.5).mul(0.6)).mul(F.hashed as N)); const raw = tex.rgb.mul((vertexColor() as N).rgb), age = (texture(masks) as N).sample(vec2(w.x.add(w.z.mul(0.7)), w.y).mul(0.11)).g, c = mix(vec3(luminance(raw)), raw, 0.8).mul(mix(vec3(0.62, 0.7, 0.55), vec3(1.05, 0.92, 0.62), smoothstep(0.35, 0.7, age))).mul(0.62).toVar(); m.colorNode = c; m.roughnessNode = float(0.92); m.metalnessNode = float(0); m.normalNode = transformNormalToView(normalWorldGeometry);
   const V: N = positionViewDirection, L: N = cameraViewMatrix.transformDirection(F.sunDir as N), through = pow(saturate(dot(V, L.negate())), 5).mul(0.42).add(pow(saturate(dot(V, L.negate())), 2).mul(0.2)).add(0.03); m.emissiveNode = c.mul(c.add(0.35)).mul(vec3(1.75, 1.9, 0.6)).mul(F.sunColor as N).mul(through).mul(0.24).mul(luminance((vertexColor() as N).rgb).clamp(0.2, 1)); return m;

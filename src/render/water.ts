@@ -22,7 +22,7 @@ function surface(t: Textures, p: N): N {
     const crest = exp(side.sub(1).mul(5).pow(2).negate()).mul(life); slope.x.addAssign(dx.sign().mul(crest).mul(0.55)); slope.y.addAssign(crest.mul(0.25));
     const f1 = masks.sample(vec2(xz.x, xz.y.mul(mix(1, 0.35, k))).mul(tile(310)).add(slope.mul(0.05))).b, f2 = masks.sample(xz.mul(tile(890)).add(slope.mul(0.05))).b;
     const churn = smoothstep(1.15, 0.15, side).mul(life).mul(mix(0.5, 1, k)), edge = crest.mul(1.1);
-    const wake = smoothstep(0.38, 0.95, f1.mul(0.7).add(f2.mul(0.4)).add(churn.add(edge).mul(0.95)).sub(0.42)).mul(saturate(churn.add(edge).mul(2.4)));
+    const wake = smoothstep(0.38, 0.95, f1.mul(0.7).add(f2.mul(0.4)).add(churn.add(edge).mul(0.95)).sub(0.5)).mul(saturate(churn.add(edge).mul(2.4)));
     // ring ripples from each footfall while still walking
     const r = vec2(dx, positionWorld.z).length(), ring = (r.mul(16).sub(T.mul(11)) as N).sin().mul(exp(r.mul(-1.8))).mul(smoothstep(0.3, 0.05, k)).mul(air); slope.addAssign(vec2(dx, positionWorld.z).div(max(r, 0.05)).mul(ring).mul(0.22));
     // supersonic shock flattens a disc of water that races outwards
@@ -60,7 +60,7 @@ export function createWater(t: Textures, sky: Atmosphere, mirror: Reflection, oc
     const fres = float(0.02).add(pow(nv.oneMinus(), exp(rough.mul(-2.69)).mul(5)).mul(0.98).div(pow(rough, 1.5).mul(22.7).add(1))).min(0.96);
     // --- foam: a thin broken line at the shore plus the wake
     const shore = gap.mul(rayScale), fn = masks.sample(p.xz.mul(tile(230)).add(N3.xz.mul(0.06)).add((F.time as N).mul(0.01))).b, line = smoothstep(0.16, 0.0, shore).mul(smoothstep(0.7, 0.98, fn.add(smoothstep(0.06, 0, shore).mul(0.25)))).mul(smoothstep(70, 15, dist)).mul(0.4), foam = saturate(line.add(s.z).add(s.w.mul(0.7))).toVar();
-    const lit = sunC.mul(sunUp.mul(0.24).add(0.035)).add(skyC.mul(0.62)), out = mix(mix(body, refl, fres), lit.mul(vec3(0.86, 0.9, 0.9)), foam.mul(0.72)).toVar();
+    const lit = sunC.mul(sunUp.mul(0.24).add(0.035)).add(skyC.mul(0.62)), out = mix(mix(body, refl, fres), lit.mul(vec3(0.86, 0.9, 0.9)), foam.mul(0.68)).toVar();
     if (occlusion) out.mulAssign(mix(0.55, 1, occlusion));
     return vec4(out, foam);
   })().toVar();
