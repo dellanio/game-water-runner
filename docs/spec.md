@@ -74,7 +74,7 @@ O perfil de cada rio (largura, praia, profundidade, morros) é a mesma função 
 | Barreira baixa | pular | recife | sucuri | lajedo |
 | Barreira alta | deslizar | pinheiro caído | tronco com cipós | pinguela com bandeirinhas |
 | Travessia | ir para onde ele já passou | tora à deriva | jacaré nadando | barca |
-| Rampa | entrar e voar | tablado | vitória-régia | tablado |
+| Rampa | entrar e voar | tablado sobre toras | tablado sobre toras | tablado sobre toras |
 | Queda | sair da faixa marcada | – | – | pedra do paredão |
 | **Desafio do rio** (6 linhas seguidas) | sem bater, vale bônus | Corredeira de toras | Túnel de cipós | Chuva de pedras |
 

@@ -129,7 +129,7 @@ export class World {
       for (const s of [-1, 1]) if (!canyon) at(amazon ? 'toco' : 'rock1', s * 7.9, amazon ? -0.15 : -0.3, amazon ? 1 : 2.3, r(20 + s) * 6.28); return;
     }
     if (row.kind === 'mover') { const x = moverX(row, -z), d = row.dir ?? 1, bob = Math.sin(time * 1.6 + row.index) * 0.04; if (amazon) this.wildlife?.take('jacare', x, 0.06, z, 1.12, d * 0.75); else if (canyon) at('barca', x, 0.02 + bob, 0.95, d * 0.8); else at('tora', x, 0.16 + bob, 1.6, Math.PI / 2 - d * 0.75); return; }
-    if (row.kind === 'ramp') { if (amazon) at('vitoria', X, 0.05, 0.62, r(1) * 6); else at('rampa', X, 0, 1); at('seta', X, (amazon ? 1.5 : 2) + Math.sin(time * 4) * 0.12, 1, 0, amazon ? 0 : -1.6); return; }
+    if (row.kind === 'ramp') { at('rampa', X, 0, 1); at('seta', X, 2 + Math.sin(time * 4) * 0.12, 1, 0, -1.6); return; }
     if (row.kind === 'fall') {
       const land = Math.max(3, visual * 0.55), t = (-z - land) / Math.max(visual, 4), y = t > 0 ? 6.5 * t * t : 0; if (t <= 0 && z < 0 && !this.landed.has(row)) { this.landed.add(row); row.blocked.forEach((b, i) => { if (b) this.onImpact((i - 1) * LANE, row.at); }); }
       row.blocked.forEach((b, i) => { if (!b) return; const x = (i - 1) * LANE; if (t > 0 && t < 3) at('alvo', x, 0.07, 1.35 + Math.min(t, 1) * 0.5); if (t < 2.2) this.put({ kind: `pedra${Math.floor(r(i + 4) * 2)}`, at: 0, x, y: y - 0.2, sx: 1.15, sy: 1.25 * grow, sz: 1.15, yaw: r(i + 2) * 6.28 + Math.max(0, t) * 3 }, z, 2 * grow); }); return;

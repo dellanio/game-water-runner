@@ -72,7 +72,7 @@ async function start(): Promise<void> {
   const step = (dt: number) => {
     time += dt; const before = game.position; game.step(dt);
     for (const e of game.drain()) {
-      if (e.type === 'jump') sound.jump(); if (e.type === 'land') { sound.land(); chase.punch(0.16); impacts.add(game.x, game.position + game.visual * 0.05, 1.3 + game.factor * 1.5); } if (e.type === 'hit') { sound.hit(); chase.punch(0.62); impacts.add(game.x, game.position + 0.6, 3); } if (e.type === 'portal') { sound.portal(game.combo); chase.punch(0.1); }
+      if (e.type === 'jump') sound.jump(); if (e.type === 'land') { sound.land(); chase.punch(0.16); impacts.add(game.x, game.position + game.visual * 0.13, 1.3 + game.factor * 1.5); } if (e.type === 'hit') { sound.hit(); chase.punch(0.62); impacts.add(game.x, game.position + 0.6, 3); } if (e.type === 'portal') { sound.portal(game.combo); chase.punch(0.1); }
       if (e.type === 'portal') learn('portal'); if (e.type === 'launch') { learn('ramp'); sound.launch(); chase.punch(0.22); impacts.add(game.x, game.position, 2.2); } if (e.type === 'pass' && e.kind !== 'portal' && e.kind !== 'ramp') learn(e.kind);
       if (e.type === 'slide') sound.slide(); if (e.type === 'coin') sound.coin(e.streak); if (e.type === 'power') { sound.power(); const [name, what] = POWERS[e.power]; hud.say(name, what); } if (e.type === 'block') { sound.block(); chase.punch(0.3); impacts.add(game.x, game.position + 0.6, 2.4); hud.pop('Escudo gasto'); }
       if (e.type === 'near') { sound.near(); hud.pop(`Por um triz +${formatNumber(e.gain)}`); } if (e.type === 'mission') { sound.milestone(); hud.say('Missão cumprida', `${e.text}: +${formatNumber(e.gain)} gotas`); }
